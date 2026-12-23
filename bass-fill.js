@@ -1,0 +1,138 @@
+'use strict';
+// Bass fill practice: compatible with standard E A D G, including slash-chord bass notes.
+const bfModes={simple:[ 'Beginner','Cơ bản'],scale:['Scale-based','Theo âm giai'],arp:['Arpeggio','Rải hợp âm'],chromatic:['Chromatic','Nửa cung']};
+const bfScaleModes={major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],dorian:[0,2,3,5,7,9,10],mixolydian:[0,2,4,5,7,9,10],lydian:[0,2,4,6,7,9,11],phrygian:[0,1,3,5,7,8,10],locrian:[0,1,3,5,6,8,10]};
+const bfDefault={chart:'Dm7 | Fmaj7 | G7 | Cmaj7',key:0,mode:'major',style:'scale',bpm:80,beats:4,division:1,position:5,late:false,loop:false,click:true,variation:0};
+let bf={...bfDefault},bfSelected=0,bfError='',bfSource='',bfPlaying=false,bfTimer=null,bfVoiceStops=new Set(),bfActive=-1;
+try{const v=JSON.parse(localStorage.getItem('fretlab-bass-fill-v1')||'null');if(v&&bfParse(v.chart).ok)bf={...bfDefault,...v,key:Math.max(0,Math.min(11,Number(v.key)||0)),mode:bfScaleModes[v.mode]?v.mode:'major',style:bfModes[v.style]?v.style:'scale',bpm:Math.max(40,Math.min(220,Number(v.bpm)||80)),beats:[3,4].includes(v.beats)?v.beats:4,division:v.division===2?2:1,position:Math.max(0,Math.min(12,Number(v.position)||0)),variation:Math.max(0,Math.min(2,Number(v.variation)||0))};}catch{}
+const bfT=(en,vi)=>typeof uiLang!=='undefined'&&uiLang==='vi'?vi:en;
+const bfEsc=s=>escapeHTML(s);
+const bfMod=n=>(n%12+12)%12;
+function bfParse(raw){
+ const tokens=String(raw||'').trim().split(/[\s,|]+/).filter(Boolean);
+ if(tokens.length<2||tokens.length>32)return {ok:false,reason:'length'};
+ const chords=tokens.map(parseSongChord),bad=tokens.filter((_,i)=>!chords[i]);
+ return bad.length?{ok:false,reason:'chord',bad}: {ok:true,chords};
+}
+function bfPersist(){try{localStorage.setItem('fretlab-bass-fill-v1',JSON.stringify(bf))}catch{}}
+function bfPositions(pc){const out=[];for(let s=0;s<4;s++)for(let f=0;f<=20;f++){const midi=tuning.bass[s]+f;if(bfMod(midi)===pc)out.push({s,f,midi,pc})}return out}
+function bfAnchor(pc,pos){return bfPositions(pc).sort((a,b)=>bfAnchorCost(a,pos)-bfAnchorCost(b,pos))[0]}
+function bfAnchorCost(p,pos){return Math.abs(p.f-pos)*1.5+Math.max(0,p.midi-47)*1.25+Math.max(0,35-p.midi)*.08+p.s*.2}
+function bfScale(){return bfScaleModes[bf.mode].map(x=>bfMod(x+bf.key))}
+function bfDistance(a,b){return Math.min(bfMod(a-b),bfMod(b-a))}
+function bfName(c,pc){if(pc===c.bass)return c.bassName;if(c.pcs.includes(pc))return songSpell(c,pc);return songNames[pc]}
+function bfRole(c,pc,scale,style){if(pc===c.bass)return 'root';if(c.pcs.includes(pc))return 'chord';return scale.includes(pc)&&style!=='chromatic'?'scale':'passing'}
+function bfRoleText(role){return ({root:bfT('Bass / root','Nốt trầm / gốc'),chord:bfT('Chord tone','Nốt hợp âm'),scale:bfT('Scale tone','Nốt âm giai'),passing:bfT('Chromatic','Nốt nửa cung'),target:bfT('Next bass note','Nốt trầm kế tiếp')})[role]}
+function bfPlan(c,next,anchor,target,settings){
+ const sc=bfScaleModes[settings.mode].map(x=>bfMod(x+settings.key)),n=settings.beats*settings.division,style=settings.style,variation=settings.variation;
+ const unique=x=>[...new Set(x)], pool=unique(c.pcs),third=c.pcs.find(p=>[3,4].includes(bfMod(p-c.pc)))??pool[1]??c.bass,fifth=c.pcs.find(p=>[6,7,8].includes(bfMod(p-c.pc)))??pool[1]??c.bass;
+ const allowed=style==='scale'?unique([...sc,...pool,c.bass]):unique([...pool,c.bass]);
+ const near=allowed.filter(p=>p!==next.bass).sort((a,b)=>bfDistance(a,next.bass)-bfDistance(b,next.bass)||((variation%2?bfMod(a-next.bass):bfMod(next.bass-a))-(variation%2?bfMod(b-next.bass):bfMod(next.bass-b))));
+ const approach=style==='chromatic'?bfMod(next.bass+(variation%2?1:-1)):near[0]??c.bass;
+ const pitch=[c.bass];
+ const fillStart=settings.late?Math.max(1,n-2*settings.division):1;
+ for(let i=1;i<n;i++){
+  if(i<fillStart){pitch.push(c.bass);continue}
+  const k=i-fillStart;
+  if(i===n-1){pitch.push(approach);continue}
+  if(style==='simple'){pitch.push([fifth,c.bass,third][(k+variation)%3]);continue}
+  if(style==='arp'){const tones=pool.filter(p=>p!==c.bass);pitch.push(tones.length?tones[(k+variation)%tones.length]:c.bass);continue}
+  if(style==='chromatic'&&i===n-2&&n-fillStart>1){pitch.push(bfMod(next.bass+(variation%2?2:-2)));continue}
+  if(style==='chromatic'){pitch.push([third,fifth,c.bass][(k+variation)%3]);continue}
+  // Prefer chord notes on the beat, with scale tones on weaker subdivisions.
+  const useChord=k%2===0, prev=pitch[pitch.length-1],choices=(useChord?allowed.filter(p=>pool.includes(p)):allowed).filter(p=>p!==prev);
+  const ordered=choices.sort((a,b)=>bfDistance(prev,a)-bfDistance(prev,b)||bfDistance(a,approach)-bfDistance(b,approach)||a-b);
+  pitch.push(ordered[(variation+k)%Math.min(3,ordered.length)]??c.bass);
+ }
+ // Dynamic programming picks one real fret for each pitch. The target is fixed to
+ // the next bar's starting position so continuous playback doesn't jump octaves.
+ const layers=[{p:anchor,cost:0,path:[anchor]}];
+ let states=layers;
+ for(let i=1;i<pitch.length;i++){
+  states=bfPositions(pitch[i]).map(p=>{
+   let best=null;
+   for(const st of states){const d=Math.abs(p.f-st.p.f)*1.5+Math.abs(p.midi-st.p.midi)*.30+Math.abs(p.s-st.p.s)*.55+Math.max(0,Math.abs(p.f-settings.position)-4)*1.1+Math.max(0,p.midi-52)*.6;const cost=st.cost+d;if(!best||cost<best.cost)best={p,cost,path:[...st.path,p]}}
+   return best;
+  });
+ }
+ const best=states.sort((a,b)=>(a.cost+bfMoveCost(a.p,target))-(b.cost+bfMoveCost(b.p,target)))[0];
+ return [...best.path.map(p=>({...p,label:bfName(c,p.pc),role:bfRole(c,p.pc,sc,style)})),{...target,label:next.bassName,role:'target'}];
+}
+function bfMoveCost(a,b){return Math.abs(a.f-b.f)*1.6+Math.abs(a.midi-b.midi)*.45+Math.abs(a.s-b.s)*.5}
+function bfAll(){
+ const parsed=bfParse(bf.chart);if(!parsed.ok)return [];
+ const cs=parsed.chords,anchors=cs.map(c=>bfAnchor(c.bass,bf.position));
+ return cs.map((c,i)=>{const j=(i+1)%cs.length;return {c,next:cs[j],notes:bfPlan(c,cs[j],anchors[i],anchors[j],bf)}});
+}
+function bfApply(raw,source='',index=0){
+ const p=bfParse(raw);if(!p.ok){bfError=p.reason==='length'?bfT('Enter between 2 and 32 chords.','Nhập từ 2 đến 32 hợp âm.'):bfT('Unsupported chord: ','Hợp âm chưa hỗ trợ: ')+p.bad.join(', ');const node=$('#bfError');if(node)node.textContent=bfError;return false}
+ bfStop(false);bf.chart=raw.trim();bfSource=source;bfSelected=Math.max(0,Math.min(index,p.chords.length-1));bfError='';bfPersist();return true;
+}
+function bfSubmit(){if(bfApply($('#bfChart').value))bfRender()}
+function bfPreset(i){const charts=['Dm7 | Fmaj7 | G7 | Cmaj7','C | G | Am | F','Dm7 | G7 | Cmaj7','Am | F | C | G','Am7 | D7'];const keys=[0,0,0,9,9],modes=['major','major','major','minor','dorian'];if(bfApply(charts[i])){bf.key=keys[i];bf.mode=modes[i];bfPersist();bfRender()}}
+function bfFromBuilder(){
+ const entries=builder.items.map(builderEntry).map(e=>e.quality?.label).filter(Boolean);
+ if(!bfApply(entries.join(' | '),bfT('Progression builder','Vòng hợp âm'))) {toast(bfT('Create at least two chords first.','Hãy tạo ít nhất hai hợp âm trước.'));return}
+ bf.key=builder.key;bf.mode=builder.mode;bf.bpm=builder.bpm;bf.beats=builder.beats===3?3:4;bfPersist();go('bassfill')
+}
+function bfFromSong(){
+ const s=songCurrent();if(!s)return;
+ const all=songTokens(parseSongChart(s.chart)).map(t=>transposeSongChord(t.raw,songTranspose));
+ if(all.length<2){toast(bfT('This song needs at least two chords.','Bài hát cần ít nhất hai hợp âm.'));return}
+ const start=Math.floor(Math.min(songActive,all.length-2)/31)*31,part=all.slice(start,start+32);
+ if(!bfApply(part.join(' | '),String(s.title||bfT('Songbook','Bài hát')),songActive-start)){toast(bfT('Cannot read this song progression.','Không đọc được vòng hợp âm bài này.'));return}
+ bf.bpm=Math.max(40,Math.min(220,Number(songBpm)||80));bf.beats=songBeat===3?3:4;
+ const songKey=parseSongChord(transposeSongChord(s.key,songTranspose));if(songKey){bf.key=songKey.pc;bf.mode=songKey.q==='m'?'minor':'major';}
+ // Song key can be unreliable; keep it editable.
+ bfPersist();go('bassfill')
+}
+function bfSet(k,v){bfStop(false);if(k==='key')bf.key=Number(v);else if(k==='mode'&&bfScaleModes[v])bf.mode=v;else if(k==='style'&&bfModes[v])bf.style=v;else if(k==='bpm')bf.bpm=Math.max(40,Math.min(220,Number(v)||80));else if(k==='beats')bf.beats=Number(v)===3?3:4;else if(k==='division')bf.division=Number(v)===2?2:1;else if(k==='position')bf.position=Math.max(0,Math.min(12,Number(v)||0));else if(['loop','click','late'].includes(k))bf[k]=!!v;bfPersist();bfRender()}
+function bfSelect(i){bfStop(false);bfSelected=i;bfRender()}
+function bfVariation(){bfStop(false);bf.variation=(bf.variation+1)%3;bfPersist();bfRender()}
+function bfRender(){if(page==='bassfill'&&$('#view'))$('#view').innerHTML=bfPage()}
+function bfDiagram(seq){
+ const min=Math.max(0,Math.min(...seq.map(p=>p.f))-1),max=Math.min(20,Math.max(min+5,Math.max(...seq.map(p=>p.f))+1)),fs=Array.from({length:max-min+1},(_,i)=>min+i);
+ let rows='<div class="bf-fret-head">Fret</div>'+fs.map(f=>'<div class="bf-fret-head">'+f+([3,5,7,9,12,15,17,19].includes(f)?' ·':'')+'</div>').join('');
+ for(let s=3;s>=0;s--){rows+='<div class="bf-string">'+names.bass[s]+'</div>';for(const f of fs){const hits=seq.map((p,i)=>p.s===s&&p.f===f?i:-1).filter(i=>i>=0),p=seq[hits[0]],end=hits.includes(seq.length-1),start=hits.includes(0),cl=start||end?'root':p?.role||'';rows+='<button type="button" class="bf-fret '+(hits.length?'on '+cl:'')+'" data-bf-cell="'+s+'-'+f+'" onclick="bfHear('+(tuning.bass[s]+f)+')" aria-label="'+bfEsc(names.bass[s]+' '+f+' '+fullNote(tuning.bass[s]+f))+'">'+(p?'<span class="bf-dot"><strong>'+bfEsc(p.label)+'</strong><small>'+hits.map(i=>i===seq.length-1?'→':i+1).join(' · ')+'</small></span>':'<span class="bf-ghost">'+bfEsc(songNames[bfMod(tuning.bass[s]+f)])+'</span>')+'</button>'}}
+ return '<div class="bf-neck-scroll" tabindex="0"><div class="bf-neck" style="--bf-frets:'+fs.length+'">'+rows+'</div></div>';
+}
+function bfPage(){
+ const all=bfAll(),entry=all[Math.min(bfSelected,all.length-1)];if(!entry)return '';
+ const {c,next,notes:seq}=entry,scale=bfScale(),outside=c.pcs.filter(p=>!scale.includes(p)),beatLabel=i=>i===seq.length-1?bfT('Next bar','Ô nhịp sau'):String(1+Math.floor(i/bf.division))+(bf.division===2&&i%2?' &':'');
+ const field=(id,label,values,value)=>'<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" onchange="bfSet(\''+id.slice(2).toLowerCase()+'\',this.value)">'+opts(values,value)+'</select></div>';
+ const t=bfT;
+ return heading(t('BASS WORKSHOP','THỰC HÀNH BASS'),t('Bass Fill Builder','Tạo câu bass fill'),t('Build a bass line that leads into the next chord. Follow the numbered frets and hear the result.','Tạo câu bass dẫn tới hợp âm tiếp theo. Đánh theo thứ tự ngăn đàn và nghe kết quả.'))+
+ '<section class="card bf-settings"><div class="section-title"><h2>'+t('Chord progression','Vòng hợp âm')+'</h2></div><div class="field"><label for="bfChart">'+t('Write chords in order (2–32)','Nhập hợp âm theo thứ tự (2–32)')+'</label><div class="bf-input"><input id="bfChart" maxlength="400" value="'+bfEsc(bf.chart)+'" placeholder="Dm7 | G7 | Cmaj7" onkeydown="if(event.key===\'Enter\')bfSubmit()"><button class="btn" onclick="bfSubmit()">'+t('Generate','Tạo fill')+'</button></div></div><p id="bfError" class="bf-error" role="status">'+bfEsc(bfError)+'</p><div class="bf-presets">'+['Dm7 – Fmaj7 – G7 – Cmaj7','C – G – Am – F','Dm7 – G7 – Cmaj7','Am – F – C – G','Am7 – D7'].map((p,i)=>'<button class="btn secondary" onclick="bfPreset('+i+')">'+p+'</button>').join('')+'</div><p class="small">'+t('Separate chords with spaces or |. Slash chords such as G/B use the written bass note.','Tách hợp âm bằng dấu cách hoặc |. Hợp âm slash như G/B dùng nốt trầm được ghi.')+(bfSource?' · '+bfEsc(bfSource):'')+'</p><div class="bf-controls">'+field('bfKey',t('Key / tonic','Tông / chủ âm'),songNames.map((n,i)=>[i,n]),bf.key)+field('bfMode',t('Scale / mode','Âm giai / mode'),Object.keys(bfScaleModes).map(m=>[m,m==='minor'?t('Natural minor','Thứ tự nhiên'):cap(m)]),bf.mode)+field('bfStyle',t('Fill style','Kiểu fill'),Object.entries(bfModes).map(([k,v])=>[k,t(...v)]),bf.style)+field('bfBeats',t('Beats per chord','Phách mỗi hợp âm'),[3,4],bf.beats)+field('bfDivision',t('Rhythm','Tiết tấu'),[[1,t('Quarter notes','Nốt đen')],[2,t('Eighth notes','Nốt móc đơn')]],bf.division)+field('bfPosition',t('Preferred fret','Vùng ngăn ưu tiên'),[0,3,5,7,9,12],bf.position)+'<div class="field"><label for="bfBpm">BPM</label><input id="bfBpm" type="number" min="40" max="220" value="'+bf.bpm+'" onchange="bfSet(\'bpm\',this.value)"></div></div><div class="bf-checks"><label><input type="checkbox" '+(bf.late?'checked':'')+' onchange="bfSet(\'late\',this.checked)"> '+t('Fill only on last two beats','Chỉ fill ở hai phách cuối')+'</label><label><input type="checkbox" '+(bf.click?'checked':'')+' onchange="bfSet(\'click\',this.checked)"> '+t('Metronome','Máy đếm nhịp')+'</label><label><input type="checkbox" '+(bf.loop?'checked':'')+' onchange="bfSet(\'loop\',this.checked)"> '+t('Loop','Lặp lại')+'</label></div></section>'+
+ '<section class="card bf-transition section"><div class="section-title"><h2>'+t('Choose a transition','Chọn đoạn chuyển hợp âm')+'</h2><span class="small">'+t('Last chord returns to first','Hợp âm cuối quay về hợp âm đầu')+'</span></div><div class="bf-chords">'+all.map((e,i)=>'<button type="button" class="'+(bfSelected===i?'selected':'')+'" onclick="bfSelect('+i+')" aria-pressed="'+(bfSelected===i)+'"><small>'+ (i+1)+'</small><strong>'+bfEsc(e.c.label)+'</strong><span>→ '+bfEsc(e.next.label)+'</span></button>').join('')+'</div></section>'+
+ '<section class="card section bf-guide"><div class="section-title"><h2>'+bfEsc(c.label)+' → '+bfEsc(next.label)+'</h2><button class="btn secondary" onclick="bfVariation()">'+t('New variation','Đổi câu fill')+' · '+(bf.variation+1)+'/3</button></div><div class="bf-road"><div><span>'+t('START · Beat 1','BẮT ĐẦU · Phách 1')+'</span><strong>'+bfEsc(seq[0].label)+'</strong><small>'+names.bass[seq[0].s]+' · '+t('Fret','Ngăn')+' '+seq[0].f+'</small></div><div><span>'+t('LAND · Next downbeat','NỐT ĐÍCH · Phách 1 tiếp theo')+'</span><strong>'+bfEsc(seq.at(-1).label)+'</strong><small>'+names.bass[seq.at(-1).s]+' · '+t('Fret','Ngăn')+' '+seq.at(-1).f+'</small></div></div><div class="bf-instructions"><p>'+t('Start on the bass note. Play notes in order, then land on the gold target exactly when the next chord begins.','Bắt đầu ở nốt trầm. Đánh các nốt theo số thứ tự, rồi đáp vào nốt vàng đúng lúc hợp âm mới bắt đầu.')+'</p><p>'+t('Chord tones: ','Nốt hợp âm: ')+bfEsc(c.pcs.map(p=>songSpell(c,p)).join(' · '))+'</p>'+(bf.style==='scale'?'<p>'+t('Scale: ','Âm giai: ')+bfEsc(scale.map(p=>songNames[p]).join(' · '))+(outside.length?' · '+t('Some chord tones are outside this scale; they are kept to respect the chord. Check your key.','Một số nốt hợp âm nằm ngoài âm giai; chúng vẫn được giữ để đúng hợp âm. Hãy kiểm tra tông.'):'')+'</p>':'')+'</div>'+bfDiagram(seq)+'<div class="bf-legend"><span><i class="root"></i>'+t('Start / target','Gốc / đích')+'</span><span><i class="chord"></i>'+t('Chord tones','Nốt hợp âm')+'</span><span><i class="scale"></i>'+t('Scale tones','Nốt âm giai')+'</span><span><i class="passing"></i>'+t('Chromatic passing','Nốt chuyển nửa cung')+'</span></div><div class="bf-sequence">'+seq.map((p,i)=>'<button type="button" class="bf-step '+(i===0||p.role==='target'?'root':p.role)+'" data-bf-step="'+i+'" onclick="bfHear('+p.midi+','+i+')" aria-label="'+bfEsc(beatLabel(i)+' '+p.label)+'"><small>'+beatLabel(i)+'</small><strong>'+bfEsc(p.label)+'</strong><span>'+names.bass[p.s]+' · '+p.f+'</span><small>'+bfRoleText(p.role)+'</small></button>').join('')+'</div><div class="bf-transport"><button class="btn" onclick="bfPlay(false)">'+t('Play this fill','Nghe câu fill này')+'</button><button class="btn secondary" onclick="bfPlay(true)">'+t('Play full progression','Nghe cả vòng hợp âm')+'</button><button class="btn secondary" onclick="bfStop()">'+t('Stop','Dừng')+'</button></div><p id="bfStatus" class="small" role="status">'+t('Tap a fret or a note to hear it. Reference bass audio, not a recording.','Chạm ngăn đàn hoặc nốt để nghe. Âm thanh bass mô phỏng, không phải bản thu.')+'</p></section>';
+}
+function bfFlash(i,p){document.querySelectorAll('.bf-step.active,.bf-fret.active').forEach(x=>x.classList.remove('active'));if(i>=0)document.querySelector('[data-bf-step="'+i+'"]')?.classList.add('active');if(p)document.querySelector('[data-bf-cell="'+p.s+'-'+p.f+'"]')?.classList.add('active');bfActive=i}
+function bfSound(m,duration){
+ try{const a=audio(),t=a.currentTime,g=a.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.18,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+Math.max(.12,duration));g.connect(a.destination);
+ const os=[];let remain=3;for(let h=1;h<=3;h++){const o=a.createOscillator(),v=a.createGain();o.frequency.value=freq(m)*h;v.gain.value=[1,.28,.12][h-1];o.connect(v).connect(g);o.start(t);o.stop(t+duration+.04);os.push(o);o.onended=()=>{o.disconnect();v.disconnect();if(!--remain){g.disconnect();bfVoiceStops.delete(stop)}}}
+ const stop=()=>{const now=a.currentTime;g.gain.cancelScheduledValues(now);g.gain.setTargetAtTime(.0001,now,.012);os.forEach(o=>{try{o.stop(now+.05)}catch{}})};bfVoiceStops.add(stop);
+ }catch{toast(bfT('Audio unavailable.','Không thể phát âm thanh.'))}
+}
+function bfHear(m,i=-1){bfStop(false);bfSound(m,.65);const seq=bfAll()[bfSelected]?.notes;bfFlash(i,seq?.[i])}
+function bfStop(update=true){if(bfTimer!==null){clearTimeout(bfTimer);bfTimer=null}bfPlaying=false;bfActive=-1;bfVoiceStops.forEach(fn=>{try{fn()}catch{}});bfVoiceStops=[];if(update&&page==='bassfill')bfRender()}
+function bfPlay(full){
+ bfStop(false);stopSequence();audio();const all=bfAll();if(!all.length)return;
+ const ms=60000/bf.bpm/bf.division,n=bf.beats*bf.division;let bar=full?0:bfSelected,step=0;bfPlaying=true;
+ const status=()=>$('#bfStatus');
+ function tick(){
+  if(!bfPlaying||page!=='bassfill')return;
+  const entry=all[bar],p=entry.notes[step];
+  if(step===0&&bfSelected!==bar){bfSelected=bar;bfRender()}
+  bfSound(p.midi,Math.min(1.5,ms/1000*.80));
+  if(bf.click&&step%bf.division===0)clickSound(step===0||step===n);
+  bfFlash(step,p);if(status())status().textContent=bfT('Playing: ','Đang phát: ')+entry.c.label+' → '+entry.next.label+' · '+p.label;
+  if(step===n&&bf.loop&&!full){step=0;bfTimer=setTimeout(tick,ms);return}if(step===n){bfPlaying=false;bfTimer=setTimeout(()=>{bfFlash(-1);if(status())status().textContent=bfT('Finished.','Hoàn thành.');bfTimer=null},ms);return}
+  step++;
+  if(step===n){
+   if(full){const next=(bar+1)%all.length;if(next!==0||bf.loop){bar=next;step=0;}}
+   
+  }
+  bfTimer=setTimeout(tick,ms);
+ }
+ tick()
+}

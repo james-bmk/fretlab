@@ -1,6 +1,10 @@
 'use strict';
 // UI-only bilingual labels. Song lyrics, names, chord symbols and editable values are never translated.
 const viEntries=`Home|Trang chủ
+Bass Fill Builder|Tạo bass fill
+Bass fill|Bass fill
+Build bass fills|Tạo câu bass fill
+Build bass fills that connect chords, with playable fretboard positions.|Tạo câu bass nối hợp âm với các vị trí ngăn đàn có thể chơi.
 Fretboard|Cần đàn
 Songs|Bài hát
 Ear training|Luyện tai nghe
@@ -462,7 +466,7 @@ function setUiLanguage(lang){
  uiLang=lang==='vi'?'vi':'en';try{localStorage.setItem('fretlab-lang-v1',uiLang)}catch{}
  document.documentElement.lang=uiLang;
  document.querySelectorAll('[data-ui-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.uiLang===uiLang)));
- if(typeof page!=='undefined'&&page==='theory')render();
+ if(typeof page!=='undefined'&&(page==='theory'||page==='bassfill')){if(page==='bassfill')bfStop(false);render();}
  viApply(document.getElementById('app'));viApply(document.getElementById('toast'));
 }
 function initUiLanguage(){
