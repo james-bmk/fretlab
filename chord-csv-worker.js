@@ -4,7 +4,9 @@ self.onmessage=async ({data:{file,id}})=>{
  try{
   const reader=file.stream().getReader(),decoder=new TextDecoder();
   let field='',row=[],quoted=false,pending=false,skipLF=false,columns=null,idIndex=-1,chordIndex=-1,read=0,count=0,last=0,matches=[];
-  const cell=()=>{row.push(field);field='';};
+  let rowChars=0;
+  const bound=()=>{if(field.length>2000000||rowChars+field.length>4000000)throw Error('CSV row or field is unexpectedly large.');};
+  const cell=()=>{bound();if(row.length>=256)throw Error('CSV has too many columns.');rowChars+=field.length;row.push(field);field='';};
   const finish=()=>{
    cell();
    if(!columns){
@@ -16,21 +18,21 @@ self.onmessage=async ({data:{file,id}})=>{
     if((row[idIndex]||'').trim()===id&&typeof row[chordIndex]==='string'&&row[chordIndex].length<=25000&&matches.length<100)
      matches.push({row:{spotify_song_id:id,chords:row[chordIndex]}});
    }
-   row=[];
+   row=[];rowChars=0;
   };
   function consume(str){
    for(let i=0;i<str.length;i++){
     const ch=str[i];
     if(skipLF){skipLF=false;if(ch==='\n')continue;}
     if(quoted){
-     if(pending){if(ch==='"'){field+='"';pending=false;continue;}quoted=false;pending=false;}
-     else{if(ch==='"')pending=true;else field+=ch;continue;}
+     if(pending){if(ch==='"'){field+='"';bound();pending=false;continue;}quoted=false;pending=false;}
+     else{if(ch==='"')pending=true;else{field+=ch;bound();}continue;}
     }
     if(ch==='"'&&!field){quoted=true;continue;}
     if(ch===','){cell();continue;}
     if(ch==='\r'||ch==='\n'){finish();skipLF=ch==='\r';continue;}
     field+=ch;
-    if(field.length>2000000)throw Error('CSV field is unexpectedly large.');
+    bound();
    }
   }
   while(true){

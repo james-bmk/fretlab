@@ -25,12 +25,14 @@ const songNames=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B']
 const songLetters=['C','D','E','F','G','A','B'];
 const songPC=n=>(songNatural[n[0]]+(n.slice(1).replace(/♯/g,'#').replace(/♭/g,'b').split('').reduce((a,v)=>a+(v==='#'?1:v==='b'?-1:0),0))+24)%12;
 function parseSongChord(value){
- const raw=String(value).trim().replace(/♯/g,'#').replace(/♭/g,'b').replace(/Δ/g,'maj').replace(/°/g,'dim').replace(/ø7?/g,'m7b5').replace(/\s+/g,'');
+ if(typeof value!=='string'||value.length>80)return null;
+ const raw=value.trim().replace(/♯/g,'#').replace(/♭/g,'b').replace(/Δ/g,'maj').replace(/°/g,'dim').replace(/ø7?/g,'m7b5').replace(/\s+/g,'');
  const m=raw.match(/^([A-G](?:#|b)?)([^/]*)(?:\/([A-G](?:#|b)?))?$/);
  if(!m)return null;
  let q=m[2];if(q==='M')q='';else if(q==='M7')q='maj7';else if(q==='M9')q='maj9';else q=q.toLowerCase();
  q=({'maj':'','major':'','min':'m','minor':'m','-':'m','min7':'m7','-7':'m7','+':'aug','sus':'sus4','m(maj7)':'mmaj7','m7(b5)':'m7b5','add2':'add9'}[q]??q);
- const quality=songQualities[q];if(!quality)return null;
+ if(!flOwn(songQualities,q))return null;
+ const quality=songQualities[q];
  const pc=songPC(m[1]),bass=m[3]?songPC(m[3]):pc;
  const pretty=s=>s.replace(/#/g,'♯').replace(/b/g,'♭');
  return {raw,rootName:pretty(m[1]),pc,q,bass,bassName:m[3]?pretty(m[3]):pretty(m[1]),label:pretty(m[1])+q.replace(/b/g,'♭')+(m[3]?'/'+pretty(m[3]):''),...quality,pcs:quality.ints.map(i=>(pc+i)%12)};
@@ -73,23 +75,49 @@ function parseSongChart(chart){
  return {sections,count,warnings};
 }
 function songTokens(parsed){return parsed.sections.flatMap(s=>s.lines.flatMap(l=>l.kind==='bars'?l.bars.flat():l.tokens.filter(t=>t.type==='chord')))}
-let userSongs=[];try{let raw=JSON.parse(localStorage.getItem('fretlab-songbook-v1')||'[]');if(Array.isArray(raw))userSongs=raw.filter(s=>s&&s.id&&s.title&&s.chart)}catch{}
+function sanitizeSongbook(raw){
+ const ids=new Set(songCatalogue.map(s=>s.id)),songs=[];let rejected=0;
+ if(!Array.isArray(raw))return {songs,rejected:1};
+ for(const s of raw){
+  if(!s||typeof s!=='object'||typeof s.id!=='string'||!s.id||s.id.length>128||ids.has(s.id)||typeof s.title!=='string'||!s.title.trim()||typeof s.chart!=='string'||!s.chart.trim()||s.chart.length>30000){rejected++;continue;}
+  ids.add(s.id);
+  songs.push({id:s.id,title:flString(s.title,100),artist:flString(s.artist,100),key:flString(s.key,12,'C')||'C',bpm:flNumber(s.bpm,30,240,80),beats:[2,3,4,5,6,7,8].includes(Number(s.beats))?Number(s.beats):4,chart:s.chart,sourceUrl:flString(s.sourceUrl,2048)||undefined,importKind:flString(s.importKind,32)||undefined,level:flString(s.level,30,'Custom'),style:flString(s.style,80,'My song'),description:flString(s.description,400,'Your own chord chart.')});
+ }
+ return {songs,rejected};
+}
+let userSongs=[],songbookRecoveryRaw=null;
+try{
+ const raw=localStorage.getItem('fretlab-songbook-v1');
+ if(raw!==null){try{const result=sanitizeSongbook(JSON.parse(raw));userSongs=result.songs;if(result.rejected)songbookRecoveryRaw=raw;}catch{songbookRecoveryRaw=raw;}}
+}catch{}
 let songSelectedId=null,songQuery='',songFilter='all',songEditing=false,songEditId=null,songTranspose=0,songActive=0,songVoicing=0,songBpm=80,songBeat=4,songPlaying=false,songTimer=null,songLoop=false,songInspectorVisible=false;
 function songAll(){return [...songCatalogue,...userSongs]}
 function songCurrent(){return songAll().find(s=>s.id===songSelectedId)}
-function songPersist(){try{localStorage.setItem('fretlab-songbook-v1',JSON.stringify(userSongs));return true}catch{toast('Song could not be saved on this device.');return false}}
+function songPersist(){
+ try{
+  // Preserve the original before replacing a damaged songbook.
+  if(songbookRecoveryRaw!==null){localStorage.setItem('fretlab-songbook-recovery-'+Date.now(),songbookRecoveryRaw);songbookRecoveryRaw=null;}
+  localStorage.setItem('fretlab-songbook-v1',JSON.stringify(userSongs));return true;
+ }catch{toast('Song could not be saved on this device. Your previous saved data was kept.');return false;}
+}
+function downloadSongbook(){
+ const raw=songbookRecoveryRaw??JSON.stringify(userSongs,null,2);
+ const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');
+ a.href=url;a.download='fretlab-songbook-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ toast('Songbook backup downloaded.');
+}
 function stopSong(){pianoStop(false);if(songTimer){clearTimeout(songTimer);songTimer=null}songPlaying=false;stopSequence();const b=$('#songPlayBtn');if(b)b.textContent='Start practice';}
 function songHome(){stopSong();songSelectedId=null;songEditing=false;songQuery='';render();window.scrollTo(0,0)}
 function openSong(id){stopSong();songPianoVoicingMemory.clear();songSelectedId=id;songEditing=false;songTranspose=0;songActive=0;songVoicing=0;songInspectorVisible=false;const song=songCurrent();if(!song)return;songBpm=song.bpm;songBeat=song.beats;render();window.scrollTo(0,0)}
 function songFiltered(){const q=songQuery.toLowerCase().trim();return songAll().filter(s=>(songFilter==='all'||(songFilter==='mine'?userSongs.some(u=>u.id===s.id):s.level===songFilter))&&[s.title,s.artist,s.style,s.key].join(' ').toLowerCase().includes(q))}
-function songCards(){let found=songFiltered();return found.length?found.map(s=>`<button class="song-card" onclick="openSong('${escapeHTML(s.id)}')"><div class="song-card-art"><span>♫</span><div class="song-mini-bars"><i></i><i></i><i></i><i></i></div></div><div class="song-card-body"><span class="song-kind">${escapeHTML(s.style||'Custom')}</span><h3>${escapeHTML(s.title)}</h3><p>${escapeHTML(s.artist||'My songbook')}</p><div class="song-card-meta"><span>Key ${escapeHTML(s.key||'—')}</span><span>${s.bpm} BPM</span><span>${escapeHTML(s.level||'Custom')}</span></div></div></button>`).join(''):'<div class="song-empty"><h3>No matching songs</h3><p>Try a different title, or add your own chord sheet.</p><button class="btn" onclick="editSong()">Add a song</button></div>'}
+function songCards(){let found=songFiltered();return found.length?found.map(s=>`<button class="song-card" data-song-id="${escapeHTML(s.id)}" onclick="openSong(this.dataset.songId)"><div class="song-card-art"><span>♫</span><div class="song-mini-bars"><i></i><i></i><i></i><i></i></div></div><div class="song-card-body"><span class="song-kind">${escapeHTML(s.style||'Custom')}</span><h3>${escapeHTML(s.title)}</h3><p>${escapeHTML(s.artist||'My songbook')}</p><div class="song-card-meta"><span>Key ${escapeHTML(s.key||'—')}</span><span>${s.bpm} BPM</span><span>${escapeHTML(s.level||'Custom')}</span></div></div></button>`).join(''):'<div class="song-empty"><h3>No matching songs</h3><p>Try a different title, or add your own chord sheet.</p><button class="btn" onclick="editSong()">Add a song</button></div>'}
 function setSongQuery(v){songQuery=v;const g=$('#songResults');if(g)g.innerHTML=songCards();const c=$('#songCount');if(c)c.textContent=songFiltered().length+' '+(songFiltered().length===1?'song':'songs')}
 function setSongFilter(v){songFilter=v;render()}
 function songsPage(){
  if(songEditing)return songEditorPage();if(songSelectedId&&songCurrent())return songDetailPage();
  return `${heading('SONGBOOK','Play a song','Choose a song or add your own chord sheet. Tap chords for guitar, bass or piano guides.')}
- <section class="card song-library-header"><div><h2>Your songbook</h2><p>Start with simplified traditional tunes and original practice arrangements, or import a chart for your favourite song.</p></div><div class="actions"><button class="btn secondary" onclick="openSongUrlImport()">Import URL</button><button class="btn" onclick="editSong()">+ Add my song</button></div></section>
- ${discoveryPanel()}<div class="song-searchrow"><div class="field"><label for="songSearch">Search saved songs</label><input id="songSearch" type="search" value="${escapeHTML(songQuery)}" placeholder="e.g. Dreamy City, folk, jazz..." oninput="setSongQuery(this.value)"></div><div class="field song-filter"><label for="songFilter">Level / collection</label><select id="songFilter" onchange="setSongFilter(this.value)">${opts([['all','All songs'],['Beginner','Beginner'],['Intermediate','Intermediate'],['mine','My songs']],songFilter)}</select></div></div><p class="small" id="songCount" style="margin:12px 0">${songFiltered().length} ${songFiltered().length===1?'song':'songs'}</p><div class="song-grid" id="songResults">${songCards()}</div>
+ <section class="card song-library-header"><div><h2>Your songbook</h2><p>Start with simplified traditional tunes and original practice arrangements, or import a chart for your favourite song.</p></div><div class="actions"><button class="btn secondary" onclick="openSongUrlImport()">Import URL</button><button class="btn" onclick="editSong()">+ Add my song</button><button class="btn secondary" onclick="downloadSongbook()">Backup songs</button></div></section>
+ ${songbookRecoveryRaw!==null?'<p class="small" role="status">Some saved songs could not be read. Download a backup before making changes.</p>':''}${discoveryPanel()}<div class="song-searchrow"><div class="field"><label for="songSearch">Search saved songs</label><input id="songSearch" type="search" value="${escapeHTML(songQuery)}" placeholder="e.g. Dreamy City, folk, jazz..." oninput="setSongQuery(this.value)"></div><div class="field song-filter"><label for="songFilter">Level / collection</label><select id="songFilter" onchange="setSongFilter(this.value)">${opts([['all','All songs'],['Beginner','Beginner'],['Intermediate','Intermediate'],['mine','My songs']],songFilter)}</select></div></div><p class="small" id="songCount" style="margin:12px 0">${songFiltered().length} ${songFiltered().length===1?'song':'songs'}</p><div class="song-grid" id="songResults">${songCards()}</div>
  <section class="card song-add-callout"><h2>Learn the songs you love</h2><p>Paste your own chord chart or a chord-only progression. Songs you add are stored in this browser; FretLab does not fetch licensed lyrics or recordings.</p><button class="btn secondary" onclick="editSong()">Create a chord sheet</button></section>`;
 }
 /* Normalize imported chord charts without rewriting lyrics. */
@@ -176,7 +204,9 @@ function autoFormatSongSheet(raw){
   if(t.chord||q===null)continue;
   const votes=new Map();
   // Bound the candidate scan for very large pasted sheets.
-  for(const j of candidates.get(q)||[]){
+  const sameQuality=candidates.get(q)||[];
+  if(sameQuality.length>500)continue; // Skip ambiguous repairs on oversized repeated patterns.
+  for(const j of sameQuality){
    const candidate=tokens[j];
    let before=0,after=0;
    for(const direction of [-1,1]){
@@ -205,7 +235,7 @@ let songFormatUndo=null,songFormatRepairs=[],songFormatIssues=[],songFormatTimer
 function resetSongFormat(){songFormatUndo=null;songFormatRepairs=[];songFormatIssues=[];clearTimeout(songFormatTimer);}
 function scheduleSongFormat(){clearTimeout(songFormatTimer);songFormatTimer=setTimeout(()=>{if($('#songAutoPaste')?.checked)formatSongEditor();else previewSongFormat()},0)}
 function previewSongFormat(){
- const box=$('#songChart'),status=$('#songFormatStatus'),undo=$('#songUndoFormat');if(!box||!status)return;
+ const box=$('#songChart'),status=$('#songFormatStatus'),undo=$('#songUndoFormat');if(!box||!status)return;if(box.value.length>30000){songFormatIssues=[{reason:'Chart too long'}];status.textContent='Chart exceeds 30,000 characters. Shorten it before formatting or saving.';return;}
  const report=inspectSongSheet(box.value);songFormatIssues=report.issues;
  if(undo)undo.disabled=songFormatUndo===null;
  const repairs=songFormatRepairs.map(r=>'<li>Line '+r.line+': <code>'+escapeHTML(r.from)+'</code> → <code>'+escapeHTML(r.to)+'</code> — inferred from a repeated progression. Please verify.</li>').join('');
@@ -214,7 +244,8 @@ function previewSongFormat(){
 }
 function formatSongEditor(){
  const box=$('#songChart');if(!box)return;
- const result=autoFormatSongSheet(box.value);
+ if(box.value.length>30000){previewSongFormat();return;}
+ const result=autoFormatSongSheet(box.value);if(result.text.length>30000){songFormatIssues=[{reason:'Chart too long'}];const status=$('#songFormatStatus');if(status)status.textContent='Formatted chart exceeds 30,000 characters. Shorten it before saving.';return;}
  if(result.changed){songFormatUndo=box.value;box.value=result.text;songFormatRepairs=result.repairs;}
  previewSongFormat();
  return result;
@@ -237,7 +268,7 @@ let songImportNew=false,songImportRequest=0,songImportSource='',songImportKind='
 const songImportDemoUrl='https://hopamchuan.com/song/1305/happybirthday';
 function safeSongURL(input){
  try{
-  let v=String(input||'').trim();if(!/^[a-z]+:\/\//i.test(v))v='https://'+v;
+  let v=String(input||'').trim();if(v.length>2048)return null;if(!/^[a-z]+:\/\//i.test(v))v='https://'+v;
   const u=new URL(v);if(!['https:','http:'].includes(u.protocol)||!['hopamchuan.com','www.hopamchuan.com'].includes(u.hostname)||u.port||u.username||u.password||!/^\/song\/\d+(?:\/[^/]+){0,2}\/?$/.test(u.pathname))return null;
   u.protocol='https:';u.search='';u.hash='';return u.href;
  }catch{return null}
@@ -286,7 +317,7 @@ async function importSongUrl(){
  try{
   const response=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Accept:'text/html'}});
   if(!response.ok||!safeSongURL(response.url)||!(response.headers.get('content-type')||'').includes('text/html'))throw new Error('Source unavailable');
-  const html=await response.text();if(html.length>2000000)throw new Error('Source response too large');
+  const html=await flReadResponse(response,2000000);
   if(request!==songImportRequest||!songEditing||!$('#songSourceInput'))return;
   const result=extractPublicSongMetadata(html,url);
   if(result.title)$('#songTitle').value=result.title;
@@ -299,8 +330,8 @@ async function importSongUrl(){
  }finally{clearTimeout(timeout);if(request===songImportRequest&&$('#songUrlImportBtn')){$('#songUrlImportBtn').disabled=false;$('#songUrlImportBtn').textContent='Import URL';}}
 }
 
-function editSong(id=null,importUrl=false){stopSong();resetSongFormat();songImportRequest++;songImportNew=importUrl;const existing=userSongs.find(x=>x.id===id);if(id||!importUrl)discoveryDraft=null;songImportSource=safeAnySongSource(existing?.sourceUrl)||'';songImportKind=existing?.importKind||'';songEditId=id;songEditing=true;render();previewSongFormat();window.scrollTo(0,0)}
-function cancelSongEdit(){discoveryDraft=null;songImportRequest++;resetSongFormat();songEditing=false;songEditId=null;render();window.scrollTo(0,0)}
+function editSong(id=null,importUrl=false){cancelLocalSpotify(false);stopSong();resetSongFormat();songImportRequest++;songImportNew=importUrl;const existing=userSongs.find(x=>x.id===id);if(id||!importUrl)discoveryDraft=null;songImportSource=safeAnySongSource(existing?.sourceUrl)||'';songImportKind=existing?.importKind||'';songEditId=id;songEditing=true;render();previewSongFormat();window.scrollTo(0,0)}
+function cancelSongEdit(){cancelLocalSpotify(false);discoveryDraft=null;songImportRequest++;resetSongFormat();songEditing=false;songEditId=null;render();window.scrollTo(0,0)}
 function songEditorPage(){
  const s=userSongs.find(x=>x.id===songEditId)||{title:'',artist:'',key:'C',bpm:80,beats:4,chart:songImportNew?'':'# Verse\n| C | G | Am | F |\n\n# Chorus\n| F | G | C | C |'};
  return `<div class="song-back"><button class="btn ghost smallbtn" onclick="cancelSongEdit()">Back</button></div>${heading('YOUR CHORD SHEET',songEditId?'Edit song':'Add a song','Paste chords you already have, or write your own arrangement.')}
@@ -309,8 +340,8 @@ function songEditorPage(){
  <div class="song-format-help"><strong>Supported formats</strong><div><code># Verse</code><span>Start a section.</span></div><div><code>| Bbmaj7 | Am7 | Gm7 | Fmaj7 |</code><span>Separate chords into bars.</span></div><div><code>[C]Your own words [G]next phrase</code><span>Place a chord above text. Only paste text you are permitted to use.</span></div><div><code>Am7 D7 Gmaj7</code><span>Or just type a line of chords.</span></div></div>
  <p id="songFormError" class="song-form-error" role="alert"></p><div class="actions"><button class="btn" type="submit">Save song</button><button class="btn ghost" type="button" onclick="cancelSongEdit()">Cancel</button></div></form>`;
 }
-function saveSongForm(e){e.preventDefault();const formatted=formatSongEditor();if(formatted?.repairs.length){$('#songFormError').textContent='Please verify the inferred chord(s) above, then save again.';return}if(songFormatIssues.length){$('#songFormError').textContent='Review the flagged chords above before saving.';return}if($('#harmonySourceInput')){const value=$('#harmonySourceInput').value.trim();if(value&&!safeHarmonySongLink(value)){$('#songFormError').textContent='Check your Harmony DB song URL or leave it empty.';return}saveHarmonySource(value)}const title=$('#songTitle').value.trim(),chart=$('#songChart').value.trim(),parsed=parseSongChart(chart);if(!title||!parsed.count){$('#songFormError').textContent='Add a title and at least one supported chord, such as | C | G | Am | F |.';return}if(parsed.warnings.length){$('#songFormError').textContent='Please check these unsupported chords or lines: '+parsed.warnings.slice(0,4).join(', ')+'. Use common chord symbols such as Bbmaj7, Am7 or G/B.';return}const id=songEditId||'my-'+Date.now().toString(36),v={id,title,artist:$('#songArtist').value.trim(),key:$('#songKey').value.trim()||'C',bpm:Math.max(30,Math.min(240,Number($('#editBpm').value)||80)),beats:Number($('#editBeats').value),chart,sourceUrl:songImportSource||undefined,importKind:songImportKind||undefined,level:'Custom',style:'My song',description:songImportKind==='musicxml'?'Imported MusicXML chord chart; within-bar durations are approximated.':songImportKind==='file'?'Imported user-provided chord file.':songImportKind==='chorddata'?'Chordonomicon — chord order only, verify timings, key and tempo.':songImportKind==='harmony'?'User-provided chord chart linked to Harmony DB.':songImportKind==='demo'?'FretLab sample practice arrangement, not a live download.':songImportKind==='reference'?'Chord-only reference; verify the timing and arrangement.':'Your own chord chart.'};const i=userSongs.findIndex(x=>x.id===id);if(i>=0)userSongs[i]=v;else userSongs.push(v);if(!songPersist())return;discoveryDraft=null;openSong(id);toast('Song saved') }
-function deleteSong(){if(!songCurrent()||!uiConfirm('Remove this song from your local songbook?'))return;userSongs=userSongs.filter(s=>s.id!==songSelectedId);songPersist();songHome()}
+function saveSongForm(e){e.preventDefault();const formatted=formatSongEditor();if(formatted?.repairs.length){$('#songFormError').textContent='Please verify the inferred chord(s) above, then save again.';return}if(songFormatIssues.length){$('#songFormError').textContent='Review the flagged chords above before saving.';return}if($('#harmonySourceInput')){const value=$('#harmonySourceInput').value.trim();if(value&&!safeHarmonySongLink(value)){$('#songFormError').textContent='Check your Harmony DB song URL or leave it empty.';return}saveHarmonySource(value)}const title=$('#songTitle').value.trim(),chart=$('#songChart').value.trim(),parsed=parseSongChart(chart);if(!title||!parsed.count){$('#songFormError').textContent='Add a title and at least one supported chord, such as | C | G | Am | F |.';return}if(parsed.warnings.length){$('#songFormError').textContent='Please check these unsupported chords or lines: '+parsed.warnings.slice(0,4).join(', ')+'. Use common chord symbols such as Bbmaj7, Am7 or G/B.';return}const id=songEditId||'my-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)),v={id,title,artist:$('#songArtist').value.trim(),key:$('#songKey').value.trim()||'C',bpm:Math.max(30,Math.min(240,Number($('#editBpm').value)||80)),beats:flNumber($('#editBeats').value,2,8,4,true),chart,sourceUrl:songImportSource||undefined,importKind:songImportKind||undefined,level:'Custom',style:'My song',description:songImportKind==='musicxml'?'Imported MusicXML chord chart; within-bar durations are approximated.':songImportKind==='file'?'Imported user-provided chord file.':songImportKind==='chorddata'?'Chordonomicon — chord order only, verify timings, key and tempo.':songImportKind==='harmony'?'User-provided chord chart linked to Harmony DB.':songImportKind==='demo'?'FretLab sample practice arrangement, not a live download.':songImportKind==='reference'?'Chord-only reference; verify the timing and arrangement.':'Your own chord chart.'};const previous=userSongs.slice(),i=userSongs.findIndex(x=>x.id===id);if(i>=0)userSongs[i]=v;else userSongs.push(v);if(!songPersist()){userSongs=previous;return;}discoveryDraft=null;openSong(id);toast('Song saved') }
+function deleteSong(){if(!userSongs.some(s=>s.id===songSelectedId)||!uiConfirm('Remove this song from your local songbook?'))return;const previous=userSongs;userSongs=userSongs.filter(s=>s.id!==songSelectedId);if(!songPersist()){userSongs=previous;return;}songHome()}
 // Guitar voicings: validate every sounded pitch and include every chord tone.
 const songOpenVoicings={Cmaj7:[-1,3,2,0,0,0],Am7:[-1,0,2,0,1,0],Em7:[0,2,2,0,3,0],Dm7:[-1,-1,0,2,1,1],Fmaj7:[-1,-1,3,2,1,0],Gmaj7:[3,2,0,0,0,2],Amaj7:[-1,0,2,1,2,0],Dmaj7:[-1,-1,0,2,2,2],Bm7:[-1,2,4,2,3,2],'G/B':[-1,2,0,0,0,3],'Cadd9':[-1,3,2,0,3,3]};
 const songEShapes={'':[0,2,2,1,0,0],m:[0,2,2,0,0,0],'5':[0,2,2,-1,-1,-1],'7':[0,2,0,1,0,0],maj7:[0,-1,1,1,0,-1],m7:[0,-1,0,0,0,-1],mmaj7:[0,-1,1,0,0,-1],sus4:[0,2,2,2,0,0],sus2:[0,2,2,-1,0,2],m7b5:[0,-1,0,0,-1,2],dim7:[0,-1,-1,0,2,3],'6':[0,-1,2,1,2,-1],m6:[0,-1,2,0,2,-1]};
@@ -502,7 +533,7 @@ function renderSongSections(parsed){
 }
 function songDetailPage(){
  const s=songCurrent(),parsed=parseSongChart(s.chart);songActive=Math.max(0,Math.min(songActive,parsed.count-1));let own=userSongs.some(u=>u.id===s.id),key=transposeSongChord(s.key,songTranspose);
- return `<div class="song-back"><button class="btn ghost smallbtn" onclick="songHome()">All songs</button>${own?`<div class="actions"><button class="btn ghost smallbtn" onclick="editSong('${escapeHTML(s.id)}')">Edit song</button><button class="btn danger smallbtn" onclick="deleteSong()">Delete</button></div>`:''}</div>
+ return `<div class="song-back"><button class="btn ghost smallbtn" onclick="songHome()">All songs</button>${own?`<div class="actions"><button class="btn ghost smallbtn" data-song-id="${escapeHTML(s.id)}" onclick="editSong(this.dataset.songId)">Edit song</button><button class="btn danger smallbtn" onclick="deleteSong()">Delete</button></div>`:''}</div>
  <header class="song-title-row"><div><div class="eyebrow">SONGBOOK</div><h1>${escapeHTML(s.title)}</h1><p>${s.artist?escapeHTML(s.artist)+' · ':''}${escapeHTML(s.style||'Custom song')}</p>${safeAnySongSource(s.sourceUrl)?'<a class="song-source-link" target="_blank" rel="noopener noreferrer" href="'+escapeHTML(safeAnySongSource(s.sourceUrl))+'">Source: '+escapeHTML(sourceNameForURL(s.sourceUrl))+'</a>':''}${s.importKind==='chorddata'?'<p class="small">Chordonomicon (Kantarelis et al., 2024 · CC BY-NC 4.0) — <a href="https://arxiv.org/abs/2410.22046" target="_blank" rel="noopener noreferrer">paper</a>. Chord sequence, not verified timing.</p>':''}</div><span class="tag">${escapeHTML(s.level||'Custom')}</span></header>
  <section class="card song-transport"><div class="song-transport-grid"><div class="field"><label>Key / transpose</label><div class="song-transpose"><button class="btn ghost smallbtn" onclick="transposeSong(-1)" aria-label="Transpose down">−</button><strong id="songKeyDisplay">${escapeHTML(key)}<small>${songTranspose>0?'+':''}${songTranspose} st</small></strong><button class="btn ghost smallbtn" onclick="transposeSong(1)" aria-label="Transpose up">+</button></div></div><div class="field"><label for="songBpm">Practice BPM</label><input id="songBpm" type="number" min="30" max="240" value="${songBpm}" onchange="updateSongBpm(this.value)"></div><div class="field"><label for="songBeat">Beats per bar</label><select id="songBeat" onchange="songBeat=Number(this.value)">${opts([2,3,4,5,6,7,8],songBeat)}</select></div><div class="field"><label>Playback</label><button class="btn" id="songPlayBtn" onclick="toggleSongPractice()">${songPlaying?'Pause':'Start practice'}</button></div></div><div class="song-transport-bottom"><p class="small">Simple chord-reference audio, not the original recording. Follow highlighted chords in time.</p><label class="song-loop-label"><input type="checkbox" ${songLoop?'checked':''} onchange="songLoop=this.checked"> Loop</label></div>${songInstrumentPicker()}<div class="actions" style="margin-top:12px"><button class="btn secondary" onclick="bfFromSong()" ${parsed.count<2?'disabled':''}>Build bass fills</button></div></section>
  <div class="song-workspace"><section class="card song-chart" id="song-chart-panel"><div class="song-chart-top"><div><h2>Chord sheet</h2><p>Tap a chord to see how to play it on your chosen instrument.</p></div><span class="song-position" id="songPosition">${songActive+1}/${parsed.count}</span></div><div class="song-chart-body">${renderSongSections(parsed)}</div><div class="song-chart-footer"><button class="btn secondary" onclick="stepSong(-1)">Previous chord</button><button class="btn secondary" onclick="stepSong(1)">Next chord</button></div><p class="small" style="margin-top:12px">${escapeHTML(s.description||'Your own chord chart.')}</p></section>

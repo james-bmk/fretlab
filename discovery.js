@@ -116,8 +116,8 @@ function fillChordDataExample(){
  chordDataStatus('Example track link ready. Select your CSV, then Find chords to check the local dataset. A match is not guaranteed.');
 }
 function getChordDataMatch(data,id){
- if(!data||!Array.isArray(data.rows))throw new Error('This is not a Dataset Viewer response.');
- const matches=data.rows.map(v=>v?.row).filter(row=>row&&row.spotify_song_id===id&&typeof row.chords==='string');
+ if(!data||!Array.isArray(data.rows)||data.rows.length>1000)throw new Error('This is not a Dataset Viewer response.');
+ const matches=data.rows.map(v=>v?.row).filter(row=>row&&row.spotify_song_id===id&&typeof row.chords==='string'&&row.chords.length<=25000);
  if(!matches.length)return null;
  const variants=matches.map(row=>({...row,result:chordDataToSheet(row.chords)})).filter(v=>v.result);
  return variants.sort((a,b)=>a.result.unknown.length-b.result.unknown.length||b.result.total-a.result.total)[0]||null;
@@ -157,7 +157,7 @@ function importChordProText(raw){
    if(tag==='key')meta.key=val.slice(0,12);
    if(['tempo','bpm'].includes(tag)&&Number(val)>=30&&Number(val)<=240)meta.bpm=Number(val);
    if(['time','time_signature'].includes(tag)&&/^[2-8]\//.test(val))meta.beats=Number(val[0]);
-   if(sections[tag])chart.push('# '+sections[tag]);
+   if(flOwn(sections,tag))chart.push('# '+sections[tag]);
    if(['comment','c'].includes(tag)&&sheetSection(val))chart.push('# '+val);
    continue;
   }
@@ -202,7 +202,7 @@ function importMusicXML(raw){
  const mode=musicXMLText(part,'attributes key mode'),fifthsStr=musicXMLText(part,'attributes key fifths'),f=Number(fifthsStr);
  const major=['Cb','Gb','Db','Ab','Eb','Bb','F','C','G','D','A','E','B','F#','C#'],minor=['Abm','Ebm','Bbm','Fm','Cm','Gm','Dm','Am','Em','Bm','F#m','C#m','G#m','D#m','A#m'];
  if(fifthsStr&&Number.isInteger(f)&&f>=-7&&f<=7)meta.key=(mode==='minor'?minor:major)[f+7];
- const beats=Number(musicXMLText(part,'attributes time beats'));if(beats>=2&&beats<=8)meta.beats=beats;
+ const beats=Number(musicXMLText(part,'attributes time beats'));if(Number.isInteger(beats)&&beats>=2&&beats<=8)meta.beats=beats;
  const tempo=Number(part.querySelector('sound[tempo]')?.getAttribute('tempo'));if(tempo>=30&&tempo<=240)meta.bpm=tempo;
  const lines=[],group=[];let prev=null;
  function flush(){if(group.length){lines.push('| '+group.join(' | ')+' |');group.length=0;}}

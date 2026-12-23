@@ -16,7 +16,7 @@ let builder=structuredClone(builderDefault),builderActive=-1,builderPlaying=fals
 try{
  const saved=JSON.parse(localStorage.getItem('fretlab-builder-v1')||'null');
  if(saved&&Array.isArray(saved.items)){
-  builder={...builderDefault,...saved,key:Number.isInteger(saved.key)&&saved.key>=0&&saved.key<12?saved.key:0,mode:builderModes[saved.mode]?saved.mode:'major',voicing:saved.voicing==='seven'?'seven':'tri',bpm:Math.min(220,Math.max(40,Number(saved.bpm)||90)),beats:[2,3,4,6,8].includes(saved.beats)?saved.beats:4,instrument:['piano','guitar','bass'].includes(saved.instrument)?saved.instrument:'piano',title:typeof saved.title==='string'?saved.title.slice(0,100):'',items:saved.items.filter(x=>x&&(Number.isInteger(x.degree)&&x.degree>=0&&x.degree<7||typeof x.chord==='string'&&parseSongChord(x.chord))).slice(0,32)};
+  builder={...builderDefault,...saved,key:Number.isInteger(saved.key)&&saved.key>=0&&saved.key<12?saved.key:0,mode:flOwn(builderModes,saved.mode)?saved.mode:'major',voicing:saved.voicing==='seven'?'seven':'tri',bpm:flNumber(saved.bpm,40,220,90),beats:[2,3,4,6,8].includes(saved.beats)?saved.beats:4,instrument:['piano','guitar','bass'].includes(saved.instrument)?saved.instrument:'piano',loop:flBool(saved.loop,true),metronome:flBool(saved.metronome,false),title:typeof saved.title==='string'?saved.title.slice(0,100):'',items:saved.items.filter(x=>x&&(Number.isInteger(x.degree)&&x.degree>=0&&x.degree<7||typeof x.chord==='string'&&parseSongChord(x.chord))).slice(0,32).map(x=>Number.isInteger(x.degree)&&x.degree>=0&&x.degree<7?{degree:x.degree}:{chord:x.chord})};
  }
 }catch{}
 function builderPersist(){try{localStorage.setItem('fretlab-builder-v1',JSON.stringify(builder))}catch{}}
@@ -34,8 +34,8 @@ function builderRender(){
 function builderChanged(){builderPersist();builderRender()}
 function builderSet(k,v){
  builderStop(false);builderMessage='';
- if(k==='key')builder.key=Number(v);
- else if(k==='mode'&&builderModes[v])builder.mode=v;
+ if(k==='key')builder.key=flNumber(v,0,11,builder.key,true);
+ else if(k==='mode'&&flOwn(builderModes,v))builder.mode=v;
  else if(k==='voicing'&&['tri','seven'].includes(v))builder.voicing=v;
  else if(k==='instrument'&&['piano','guitar','bass'].includes(v))builder.instrument=v;
  else if(k==='bpm')builder.bpm=Math.min(220,Math.max(40,Number(v)||90));

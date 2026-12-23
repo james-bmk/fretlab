@@ -1,0 +1,5 @@
+# Publish the live root application, not the old archived copy or test code.
+exclude:
+  - FretLab-v18
+  - tests
+  - SECURITY.md
