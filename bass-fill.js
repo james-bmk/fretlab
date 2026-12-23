@@ -5,12 +5,13 @@ const bfScaleModes={major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],dorian:[0,2,3,
 const bfDefault={chart:'Dm7 | Fmaj7 | G7 | Cmaj7',key:0,mode:'major',style:'scale',bpm:80,beats:4,division:1,position:5,late:false,loop:false,click:true,variation:0};
 let bfDraft=null,bfPickRoot=null,bfPickQuality='',bfPickBass='',bfEditIndex=-1;
 let bf={...bfDefault},bfSelected=0,bfError='',bfSource='',bfPlaying=false,bfTimer=null,bfVoiceStops=new Set(),bfActive=-1;
-try{const v=JSON.parse(localStorage.getItem('fretlab-bass-fill-v1')||'null');if(v&&bfParse(v.chart).ok)bf={...bfDefault,...v,key:Math.max(0,Math.min(11,Number(v.key)||0)),mode:bfScaleModes[v.mode]?v.mode:'major',style:bfModes[v.style]?v.style:'scale',bpm:Math.max(40,Math.min(220,Number(v.bpm)||80)),beats:[3,4].includes(v.beats)?v.beats:4,division:v.division===2?2:1,position:Math.max(0,Math.min(12,Number(v.position)||0)),variation:Math.max(0,Math.min(2,Number(v.variation)||0))};}catch{}
+try{const v=JSON.parse(localStorage.getItem('fretlab-bass-fill-v1')||'null');if(v&&bfParse(v.chart).ok)bf={...bfDefault,...v,key:flNumber(v.key,0,11,0,true),mode:flOwn(bfScaleModes,v.mode)?v.mode:'major',style:flOwn(bfModes,v.style)?v.style:'scale',bpm:flNumber(v.bpm,40,220,80),beats:[3,4].includes(v.beats)?v.beats:4,division:v.division===2?2:1,position:flNumber(v.position,0,12,5,true),variation:flNumber(v.variation,0,2,0,true),loop:flBool(v.loop),click:flBool(v.click,true),late:flBool(v.late)};}catch{}
 const bfT=(en,vi)=>typeof uiLang!=='undefined'&&uiLang==='vi'?vi:en;
 const bfEsc=s=>escapeHTML(s);
 const bfMod=n=>(n%12+12)%12;
 function bfParse(raw){
- const tokens=String(raw||'').trim().split(/[\s,|]+/).filter(Boolean);
+ if(typeof raw!=='string'||raw.length>2000)return {ok:false,reason:'length'};
+ const tokens=raw.trim().split(/[\s,|]+/).filter(Boolean);
  if(tokens.length<2||tokens.length>32)return {ok:false,reason:'length'};
  const chords=tokens.map(parseSongChord),bad=tokens.filter((_,i)=>!chords[i]);
  return bad.length?{ok:false,reason:'chord',bad}: {ok:true,chords};
@@ -133,7 +134,7 @@ function bfFromSong(){
  // Song key can be unreliable; keep it editable.
  bfPersist();go('bassfill')
 }
-function bfSet(k,v){bfStop(false);if(k==='key')bf.key=Number(v);else if(k==='mode'&&bfScaleModes[v])bf.mode=v;else if(k==='style'&&bfModes[v])bf.style=v;else if(k==='bpm')bf.bpm=Math.max(40,Math.min(220,Number(v)||80));else if(k==='beats')bf.beats=Number(v)===3?3:4;else if(k==='division')bf.division=Number(v)===2?2:1;else if(k==='position')bf.position=Math.max(0,Math.min(12,Number(v)||0));else if(['loop','click','late'].includes(k))bf[k]=!!v;bfPersist();bfRender()}
+function bfSet(k,v){bfStop(false);if(k==='key')bf.key=flNumber(v,0,11,bf.key,true);else if(k==='mode'&&flOwn(bfScaleModes,v))bf.mode=v;else if(k==='style'&&flOwn(bfModes,v))bf.style=v;else if(k==='bpm')bf.bpm=Math.max(40,Math.min(220,Number(v)||80));else if(k==='beats')bf.beats=Number(v)===3?3:4;else if(k==='division')bf.division=Number(v)===2?2:1;else if(k==='position')bf.position=flNumber(v,0,12,bf.position,true);else if(['loop','click','late'].includes(k))bf[k]=!!v;bfPersist();bfRender()}
 function bfSelect(i){bfStop(false);bfSelected=i;bfRender()}
 function bfVariation(){bfStop(false);bf.variation=(bf.variation+1)%3;bfPersist();bfRender()}
 function bfRender(){if(page==='bassfill'&&$('#view'))$('#view').innerHTML=bfPage()}

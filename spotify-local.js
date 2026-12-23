@@ -17,7 +17,7 @@ function refreshLocalSpotify(){
  status.textContent=localSpotifyNote||(localSpotifyFile?((localSpotifyFile.name||'Chordonomicon CSV')+' · '+(localSpotifyFile.size/1000000).toFixed(1)+' MB · Ready for lookup.'):'No CSV selected. Download and select it before searching.');
  status.className='song-url-status '+(localSpotifyFile?'ok':'');
  const remember=document.getElementById('localSpotifyRemember'),forget=document.getElementById('localSpotifyForget');
- remember.checked=localSpotifySaved;remember.disabled=!localSpotifyFile;forget.hidden=!localSpotifySaved&&!localSpotifyFile;
+ if(remember){remember.checked=localSpotifySaved;remember.disabled=!localSpotifyFile;}if(forget)forget.hidden=!localSpotifySaved&&!localSpotifyFile;
 }
 function spotifyDB(){
  if(!localSpotifyDB)localSpotifyDB=new Promise((resolve,reject)=>{
@@ -87,7 +87,7 @@ function lookupChordData(){
  b.disabled=true;b.textContent='Searching…';c.hidden=false;
  chordDataStatus('Searching your local CSV for this exact Spotify ID… 0%');
  try{
-  const w=new Worker('chord-csv-worker.js');localSpotifyWorker=w;
+  const w=new Worker('chord-csv-worker.js?v=20261223-stability1');localSpotifyWorker=w;
   const current=()=>localSpotifyWorker===w&&req===discoveryRequest&&editorReq===songImportRequest&&!!document.getElementById('chordDataInput');
   w.onmessage=({data})=>{
    if(!current()){w.terminate();if(localSpotifyWorker===w)localSpotifyWorker=null;return;}
