@@ -3,3 +3,4 @@ exclude:
   - FretLab-v18
   - tests
   - SECURITY.md
+  - CLAUDE.md
