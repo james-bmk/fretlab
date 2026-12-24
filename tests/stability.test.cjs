@@ -15,7 +15,7 @@ function boot(seed={}){
  return {run:code=>vm.runInContext(code,ctx),storage,app};
 }
 test('all nine pages render in English and Vietnamese with damaged local state',()=>{
- const seed={'fretlab-data-v1':JSON.stringify({instrument:'bad',done:null,sessions:[null],ear:{correct:999,total:1},goal:{}}),'fretlab-builder-v1':JSON.stringify({items:[{degree:100,chord:'Am7'},{degree:2},{chord:'Cconstructor'}],mode:'__proto__',bpm:'NaN'}),'fretlab-bass-fill-v1':JSON.stringify({chart:'Am7 | D7',mode:'constructor',style:'__proto__',position:2.5,variation:1.2,key:0.5})};
+ const seed={'fretlab-data-v1':JSON.stringify({instrument:'bad',done:null,sessions:[null],ear:{correct:999,total:1},goal:{}}),'fretlab-builder-v1':JSON.stringify({items:[{degree:100,chord:'Am7'},{degree:2},{chord:'Cconstructor'}],mode:'__proto__',bpm:'NaN'}),'fretlab-companion-v1':JSON.stringify({tab:'x',root:99,quality:'__proto__',type:'constructor',seq:[null,{pc:-1,q:'m'}],locks:7,picked:'no'}),'fretlab-bass-fill-v1':JSON.stringify({chart:'Am7 | D7',mode:'constructor',style:'__proto__',position:2.5,variation:1.2,key:0.5})};
  const {run}=boot(seed);assert.equal(run('inst'),'guitar');assert.equal(run('data.ear.correct'),1);
  for(const lang of ['en','vi'])for(const fn of ['home','fretPage','pianoPage','cpPage','songsPage','builderPage','bfPage','theoryPage','earPage']){
   run('uiLang='+JSON.stringify(lang));const html=run(fn+'()');assert.equal(typeof html,'string');assert.ok(html.length>100,fn+' returned empty content');
@@ -92,5 +92,39 @@ test('Piano Companion sequence editing, undo and saved data stay safe',()=>{
  const {run,storage}=boot();run("page='companion';cpRender=()=>{}");
  run("cpPreset('251');cpMove(0,1);cpRemove(2);cpAdd()");assert.equal(run("cpSeq.map(s=>s.q).join()"),'7,m7,');
  run("cpToggle(60);cpToggle(64);cpClear();cpUndo()");assert.equal(run('cpPicked.join()'),'60,64');
- run('cpResetFinder()');assert.equal(run('cpPicked.length+cpHistory.length'),0);assert.equal(storage.size,0);
+ run('cpResetFinder()');assert.equal(run('cpPicked.length+cpHistory.length'),0);assert.deepEqual([...storage.keys()],['fretlab-companion-v1']);
+});
+test('Piano Companion basic voicings keep defining tones and name what they leave out',()=>{
+ const {run}=boot();
+ run(`for(let pc=0;pc<12;pc++)for(const q of Object.keys(cpQualities)){const c=cpChord(pc,q),h=cpTwoHands(c,'basic',3),played=[...h.lh,...h.rh].map(m=>m%12),text=cpOmitted(c,[...h.lh,...h.rh]);
+  c.labels.forEach((l,i)=>{const defining=/^(1|3|♭3|2|4|♭5|♯5|7|♭7|𝄫7|6)$/.test(l)||/add/.test(q)&&/^(9|11)$/.test(l)||q==='11'&&l==='11';if(defining&&!played.includes(c.pcs[i]))throw Error(c.label+' basic lost '+l);if(!played.includes(c.pcs[i])&&!text.includes('('+l+')'))throw Error(c.label+' unexplained '+l);});}`);
+ assert.match(run("cpOmitted(cpChord(0,'m9'),[36,63,67,70])"),/D \(9\)/);
+ assert.equal(run("cpOmitted(cpChord(0,'maj7'),[36,64,67,71])"),'');
+});
+test('Piano Companion voice leading labels chords that cannot form the chosen style',()=>{
+ const {run}=boot();run("cpSeq=[{pc:0,q:''},{pc:7,q:'7'}];cpStep=0;cpStyle='shell'");
+ let html=run('cpLeadView()');assert.match(html,/full chord/);assert.match(html,/C cannot form this shape/);
+ run('cpStep=1');assert.doesNotMatch(run('cpLeadView()'),/cannot form this shape/);
+ run("cpSeq=[{pc:0,q:''},{pc:5,q:''}];cpStyle='rootless'");html=run('cpLeadView()');
+ assert.equal(run('cpStyle'),'full');assert.match(html,/cpSetStyle\('rootless'\)[^>]*disabled/);assert.match(html,/cpSetStyle\('shell'\)[^>]*disabled/);
+});
+test('Piano Companion reports finger changes on retained notes',()=>{
+ const {run}=boot();
+ // C major (1-3-5) to A minor first inversion (1-2-5): E keeps a key but changes finger.
+ assert.equal(run("JSON.stringify(cpRetainedFingers([60,64,67],[60,64,69]))"),'[{"m":60,"from":1,"to":1},{"m":64,"from":3,"to":2}]');
+ assert.match(run("cpFingerAdvice(cpChord(9,'m'),[60,64,67],[60,64,69],[60,64])"),/E4 changes from finger 3 to 2/);
+ run("cpSeq=[{pc:0,q:''},{pc:9,q:'m'}];cpStep=1");assert.doesNotMatch(run('cpLeadView()'),/same fingers/);
+});
+test('Piano Companion selections persist and hostile stored values are rejected',()=>{
+ const first=boot({'fretlab-data-v1':'{"goal":30}'});
+ first.run("page='companion';cpRender=()=>{};cpSetRoot(3);cpSetQuality('m9');cpSetType('spread');cpSetOct(3);cpPreset('1564');cpSetStep(2);cpSetStyle('shell');cpLock('60,64,69');cpSetHand('jazz');cpToggleFingers();cpFindShift(1);cpToggle(64);cpSetTab('leading')");
+ assert.equal(first.storage.get('fretlab-data-v1'),'{"goal":30}');
+ const state="JSON.stringify([cpTab,cpRoot,cpQuality,cpType,cpOct,cpSeq,cpStep,cpStyle,cpLocks,cpHand,cpFingers,cpPicked,cpFindStart])";
+ assert.equal(boot(Object.fromEntries(first.storage)).run(state),first.run(state));
+ const defaults=boot().run(state);
+ for(const raw of ['{bad','null','[]','{"root":"3","oct":99,"seq":"x","picked":[1e9,"60"],"quality":"<img>","hand":"toString"}']){
+  const {run,storage}=boot({'fretlab-companion-v1':raw});assert.equal(run(state),defaults,raw);assert.equal(storage.get('fretlab-companion-v1'),raw);
+ }
+ const partial=boot({'fretlab-companion-v1':JSON.stringify({seq:Array(40).fill({pc:1,q:'m7',x:'<img>'}),locks:{0:'"><img>'},extra:1})});
+ assert.equal(partial.run('cpSeq.length'),12);assert.equal(partial.run('JSON.stringify([cpSeq[0],cpLocks])'),'[{"pc":1,"q":"m7"},{}]');
 });
