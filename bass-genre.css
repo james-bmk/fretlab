@@ -12,3 +12,10 @@
 .bfg-notes button{display:grid;gap:4px;place-content:center}.bfg-notes small{font-weight:400;font-size:11px}
 .bfg-guide button:focus-visible,.bfg-settings button:focus-visible,.bfg-switch button:focus-visible{outline:2px solid var(--txt);outline-offset:2px}
 @media(max-width:600px){.bfg-choices>div,.bfg-notes{grid-template-columns:repeat(2,minmax(0,1fr))}.bfg-tip{padding:10px}.bfg-switch button{max-width:none}}
+
+.bfg-notes .selected small{color:inherit}
+.bfg-choices button:disabled{opacity:.45;cursor:not-allowed}
+.bfg-guide .bf-fret.bfg-focus .bf-dot{outline:2px dashed var(--accent);outline-offset:2px}
+.bfg-guide .bf-fret.active .bf-dot{outline:3px solid var(--txt);outline-offset:2px}
+.bfg-chart{overflow-wrap:anywhere}
+.bfg-scroll-hint{margin:0}
