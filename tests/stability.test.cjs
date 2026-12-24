@@ -247,3 +247,76 @@ test('Guide labels actual chord-only or colour-note scope and exposes a focusabl
  run("bfgSet('level','advanced')");
  assert.match(run('bfgPage()'),/Blues · Blues colour tensions/);
 });
+
+test('Short guide exercises reuse the planner and land on the real bass across all twelve roots',()=>{
+ const {run}=boot();
+ const count=run(`(()=>{let count=0;for(let root=0;root<12;root++)for(const q of ['', 'm', '7', 'maj7','m7b5','sus4','aug']){
+  const c=parseSongChord(songNames[root]+q+'/'+songNames[(root+2)%12]),next=parseSongChord(songNames[(root+5)%12]+'7/'+songNames[(root+9)%12]);
+  for(const genre of Object.keys(bfgGenres))for(const beats of [3,4]){
+   const base={...bfDefault,key:root,beats,position:root%2?0:12,division:2,loop:true,late:true,click:true},before=JSON.stringify(base);
+   const e=bfgExample({c,next},{genre},base,false),n=e.notes;
+   if(n.length!==beats+1||n[0].pc!==c.bass||n.at(-1).pc!==next.bass||n.at(-1).label!==next.bassName)throw Error('wrong duration or slash bass '+c.label);
+   if(n.slice(0,-1).some(p=>!c.pcs.includes(p.pc)&&p.pc!==c.bass))throw Error('outside chord');
+   if(n.some(p=>p.f<0||p.f>20||p.s<0||p.s>3||tuning.bass[p.s]+p.f!==p.midi||bfMod(p.midi)!==p.pc||songPC(p.label)!==p.pc))throw Error('bad fret');
+   if(e.settings.division!==1||e.settings.loop||e.settings.click||before!==JSON.stringify(base))throw Error('changed classic settings');
+   const original=bfPlan(c,next,bfAnchor(c.bass,base.position),bfAnchor(next.bass,base.position),e.settings);
+   if(JSON.stringify(n)!==JSON.stringify(original))throw Error('not using existing planner');count++;
+  }
+ }return count})()`);
+ assert.equal(count,1680);
+ assert.ok(run(`(()=>{const e={c:parseSongChord('Dm7'),next:parseSongChord('G7')};return new Set(Object.keys(bfgGenres).map(genre=>bfgExample(e,{genre}).notes.map(p=>p.pc).join())).size})()`)>=4);
+});
+
+test('Beginner guide places numbered, audible frets ahead of closed controls and explanations in both languages',()=>{
+ const {run}=boot();
+ for(const lang of ['en','vi']){
+  run('uiLang='+JSON.stringify(lang));const html=run('bfgPage()');
+  assert.ok(html.indexOf('id="bfgTransition"')<html.indexOf('id="bfgSampleNeck"'));
+  assert.ok(html.indexOf('id="bfgGenre"')<html.indexOf('id="bfgSampleNeck"'));
+  assert.ok(html.indexOf('id="bfgSampleNeck"')<html.indexOf('id="bfgMore"'));
+  assert.match(html,/id="bfgMore" hidden/);assert.match(html,/id="bfgTheory" hidden/);
+  assert.match(html,/bfg-sample-target/);assert.match(html,/data-bf-step="4"/);
+  assert.match(html,/data-bf-cell="\d-\d+" onclick="bfHear\(\d+,-1,\d+,\d+\)"/);
+  assert.match(html,lang==='vi'?/Bắt đầu ở đây/:/Start here/);
+  assert.match(html,lang==='vi'?/Đích: bấm khi đổi hợp âm/:/Target: play when the chord changes/);
+  assert.match(html,lang==='vi'?/Trầm<\/small>/:/Low<\/small>/);
+  assert.match(html,lang==='vi'?/Cao<\/small>/:/High<\/small>/);
+  assert.match(html,lang==='vi'?/có thể trùng mẫu/:/some share a pattern/);
+ }
+ run("bfgToggleSection('more')");assert.doesNotMatch(run('bfgPage()'),/id="bfgMore" hidden/);
+ run("bfgSet('level','advanced')");assert.doesNotMatch(run('bfgPage()'),/id="bfgTheory" hidden/);
+ run("bfgSet('level','beginner')");assert.match(run('bfgPage()'),/id="bfgTheory" hidden/);
+});
+
+test('Slow preference persists on a separate key and keeps all prior settings intact',()=>{
+ const oldFill=JSON.stringify({chart:'Dm7 | G/B',bpm:40,beats:3,position:5}),oldGenre=JSON.stringify({genre:'jazz',level:'beginner',density:'busy',tonic:'auto'});
+ const {run,storage}=boot({'fretlab-bass-fill-v1':oldFill,'fretlab-bass-genre-v1':oldGenre});
+ const initial=run('JSON.stringify(bfgExample().notes)');run('bfgSetSlow(true)');
+ assert.equal(run('bfgExample().settings.bpm'),26);assert.equal(run('JSON.stringify(bfgExample().notes)'),initial);
+ assert.equal(storage.get('fretlab-bass-fill-v1'),oldFill);assert.equal(storage.get('fretlab-bass-genre-v1'),oldGenre);
+ const re=boot(Object.fromEntries(storage));assert.equal(re.run('bfgSlow'),true);assert.equal(re.run('bfg.genre'),'jazz');
+ re.run('bfgSetSlow(false)');assert.equal(re.run('bfgExample().settings.bpm'),40);
+ assert.equal(boot({'fretlab-bass-guide-slow-v1':'<img>'}).run('bfgSlow'),false);
+});
+
+test('Guide playback follows the visible drill, stops on chord/genre/navigation changes, and hears tapped frets',()=>{
+ const {run}=boot();
+ run(`page='bassfill';bfApply('Dm7 | G/B | C');bf.bpm=80;bf.click=true;bf.loop=true;bf.division=2;
+  var sounds=[],delays=[],timers=new Map(),timerId=0,stops=0;
+  setTimeout=(fn,ms)=>{delays.push(ms);timers.set(++timerId,fn);return timerId};
+  clearTimeout=id=>timers.delete(id);
+  audio=()=>({});stopSequence=()=>{};clickSound=()=>{throw Error('guide should not click')};
+  bfSound=(m,d)=>{sounds.push(m);bfVoiceStops.add(()=>stops++)};bfRender=()=>{};render=()=>{};
+  var drain=()=>{for(let i=0;i<20&&timers.size;i++){const [id,fn]=timers.entries().next().value;timers.delete(id);fn()}}
+ `);
+ const expected=run('bfgExample().notes.map(p=>p.midi)');
+ run('bfPlay(false);drain()');assert.deepEqual([...run('sounds')],[...expected]);assert.equal(run('bfPlaying'),false);assert.equal(run('timers.size'),0);
+ assert.ok([...run('delays')].every(d=>d===750));
+ run('sounds=[];delays=[];bfgSetSlow(true);bfPlay(false)');assert.equal(run('sounds.length'),1);assert.ok(run('delays[0]')>750);
+ run('bfSelect(1);drain()');assert.equal(run('sounds.length'),1);assert.equal(run('timers.size'),0);assert.equal(run('bfPlaying'),false);assert.ok(run('stops')>0);
+ run("bfPlay(false);bfgSet('genre','rock');drain()");assert.equal(run('timers.size'),0);
+ run("bfPlay(false);go('today');drain()");assert.equal(run('bfPlaying'),false);assert.equal(run('timers.size'),0);
+ run("page='bassfill';sounds=[];bfHear(tuning.bass[2]+7,-1,2,7)");assert.equal(run('sounds[0]'),run('tuning.bass[2]+7'));
+ run('bfgSelect(bfgEntry().c.bass)');assert.equal(run('bfMod(sounds.at(-1))'),run('bfgEntry().c.bass'));
+ run('bfStop(false)');assert.equal(run('bfVoiceStops.size'),0);
+});

@@ -64,7 +64,7 @@ authorization. Use original or public-domain examples. Users' own imports stay o
   or remote scripts. Existing inline event handlers are legacy, not a license to inject data into them.
 - Never commit API keys, tokens, credentials or user songbooks. Frontend code cannot keep secrets.
 - Preserve stored data: `localStorage` keys `fretlab-data-v1`, `fretlab-songbook-v1`,
-  `fretlab-songbook-recovery-*`, `fretlab-builder-v1`, `fretlab-bass-fill-v1`, `fretlab-bass-genre-v1`, `fretlab-lang-v1`,
+  `fretlab-songbook-recovery-*`, `fretlab-builder-v1`, `fretlab-bass-fill-v1`, `fretlab-bass-genre-v1`, `fretlab-bass-guide-slow-v1`, `fretlab-lang-v1`,
   `fretlab-companion-v1`,
   and IndexedDB `fretlab-chordonomicon-v1`. Never rename, clear or change their shape without a
   backward-compatible migration that keeps the original recoverable.
