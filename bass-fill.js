@@ -68,7 +68,7 @@ function bfAll(){
 }
 function bfApply(raw,source='',index=0){
  const p=bfParse(raw);if(!p.ok){bfError=p.reason==='length'?bfT('Enter between 2 and 32 chords.','Nhập từ 2 đến 32 hợp âm.'):bfT('Unsupported chord: ','Hợp âm chưa hỗ trợ: ')+p.bad.join(', ');const node=$('#bfError');if(node)node.textContent=bfError;return false}
- bfStop(false);bf.chart=raw.trim();bfSource=source;bfSelected=Math.max(0,Math.min(index,p.chords.length-1));bfError='';bfPickerReset();bfPersist();return true;
+ bfStop(false);bfgSelectedPc=null;bfgSelectedFret=null;bf.chart=raw.trim();bfSource=source;bfSelected=Math.max(0,Math.min(index,p.chords.length-1));bfError='';bfPickerReset();bfPersist();return true;
 }
 
 
@@ -106,7 +106,7 @@ function bfPickClear(){bfStop(false);bfPickerReset();bfDraft=[];bfError='';bfRen
 function bfPickGenerate(){
  if(bfPickRoot!==null&&!bfPickCommit(false)){bfRender();return;}
  const arr=bfDraftChords();
- if(bfApply(arr.join(' | ')))bfRender();else bfRender();
+ const applied=bfApply(arr.join(' | '));if(applied&&bfgIsGuide())bfgPickerOpen=false;bfRender();if(applied&&bfgIsGuide())document.querySelector('#bfgTransition')?.focus();
 }
 function bfPicker(){
  const guide=typeof bfg!=='undefined'&&bfgIsGuide();
@@ -118,7 +118,7 @@ function bfPicker(){
  return '<div class="bf-picker"><div class="bf-pick-top"><strong>'+t('Your chord sequence','Vòng hợp âm của bạn')+'</strong><span class="small">'+arr.length+' / 32</span><button class="linkbtn" type="button" onclick="bfPickClear()" '+(!arr.length&&!label?'disabled':'')+'>'+t('Clear all','Xóa tất cả')+'</button></div><div class="bf-pick-sequence">'+(selected||'<div class="bf-pick-empty">'+t('Choose a root and chord type below to build your progression.','Chọn nốt gốc và loại hợp âm bên dưới để tạo vòng hợp âm.')+'</div>')+'</div><div class="bf-pick-panel"><div><label class="bf-pick-label">'+t('1. Root note','1. Nốt gốc')+'</label><div class="bf-pick-roots">'+bfPickRoots.map(rootBtn).join('')+'</div></div><div><label class="bf-pick-label">'+t('2. Chord type','2. Loại hợp âm')+'</label><div class="bf-pick-quality">'+bfPickQualities.slice(0,12).map(qualityBtn).join('')+'</div><div class="field bf-pick-more"><label for="bfOtherQuality">'+t('More chord types','Loại hợp âm khác')+'</label><select id="bfOtherQuality" onchange="if(this.value!==\'\')bfPickChange(\'quality\',this.value)">'+opts([['',t('Choose…','Chọn…')],...bfPickQualities.slice(12).map((q,i)=>[i+12,q.replace(/b/g,'♭')])],bfPickQualities.indexOf(bfPickQuality)>=12?bfPickQualities.indexOf(bfPickQuality):'')+'</select></div></div><div class="bf-pick-bottom"><div class="field"><label for="bfSlashBass">'+t('Bass note (optional)','Nốt bass (tùy chọn)')+'</label><select id="bfSlashBass" onchange="bfPickChange(\'bass\',this.value)">'+opts([['',t('Same as root','Theo nốt gốc')],...bfPickRoots.map(r=>[r,r])],bfPickBass)+'</select></div><div class="bf-pick-preview"><span class="small">'+(editing?t('Editing chord','Đang sửa hợp âm'):t('Selected chord','Hợp âm đã chọn'))+'</span><strong>'+bfEsc(label||'—')+'</strong></div><button type="button" class="btn secondary" onclick="bfPickCommit()" '+(!label||!room?'disabled':'')+'>'+(editing?t('Update chord','Cập nhật hợp âm'):t('| Add chord','| Thêm hợp âm'))+'</button>'+(label?'<button type="button" class="btn ghost" onclick="bfPickCancel()">'+t('Cancel','Hủy')+'</button>':'')+'</div></div><div class="bf-pick-generate"><span class="small">'+t('Each chord is one bar. Add a chord with |, then choose the next one.','Mỗi hợp âm là một ô nhịp. Bấm | để thêm hợp âm, rồi chọn hợp âm tiếp theo.')+'</span><button type="button" class="btn" onclick="bfPickGenerate()" '+(count<2?'disabled':'')+'>'+(guide?t('Apply chords','Áp dụng hợp âm'):t('Generate','Tạo fill'))+'</button></div>'+(bfDraftDirty()?'<p class="bf-pick-dirty" role="status">'+(guide?t('Apply chords to update the guide.','Áp dụng hợp âm để cập nhật hướng dẫn.'):t('Changes not applied yet. Generate to update the fill below.','Thay đổi chưa áp dụng. Bấm Tạo fill để cập nhật bên dưới.'))+'</p>':'')+'</div>';
 }
 
-function bfPreset(i){const charts=['Dm7 | Fmaj7 | G7 | Cmaj7','C | G | Am | F','Dm7 | G7 | Cmaj7','Am | F | C | G','Am7 | D7'];const keys=[0,0,0,9,9],modes=['major','major','major','minor','dorian'];if(bfApply(charts[i])){bf.key=keys[i];bf.mode=modes[i];bfPersist();bfRender()}}
+function bfPreset(i){const charts=['Dm7 | Fmaj7 | G7 | Cmaj7','C | G | Am | F','Dm7 | G7 | Cmaj7','Am | F | C | G','Am7 | D7'];const keys=[0,0,0,9,9],modes=['major','major','major','minor','dorian'];if(bfApply(charts[i])){bf.key=keys[i];bf.mode=modes[i];bfPersist();if(bfgIsGuide())bfgPickerOpen=false;bfRender();if(bfgIsGuide())document.querySelector('#bfgTransition')?.focus()}}
 function bfFromBuilder(){
  const entries=builder.items.map(builderEntry).map(e=>e.quality?.label).filter(Boolean);
  if(!bfApply(entries.join(' | '),bfT('Progression builder','Vòng hợp âm'))) {toast(bfT('Create at least two chords first.','Hãy tạo ít nhất hai hợp âm trước.'));return}
@@ -135,15 +135,15 @@ function bfFromSong(){
  // Song key can be unreliable; keep it editable.
  bfPersist();bfgOpenClassic();go('bassfill')
 }
-function bfSet(k,v){bfStop(false);if(k==='key')bf.key=flNumber(v,0,11,bf.key,true);else if(k==='mode'&&flOwn(bfScaleModes,v))bf.mode=v;else if(k==='style'&&flOwn(bfModes,v))bf.style=v;else if(k==='bpm')bf.bpm=Math.max(40,Math.min(220,Number(v)||80));else if(k==='beats')bf.beats=Number(v)===3?3:4;else if(k==='division')bf.division=Number(v)===2?2:1;else if(k==='position')bf.position=flNumber(v,0,12,bf.position,true);else if(['loop','click','late'].includes(k))bf[k]=!!v;bfPersist();bfRender()}
-function bfSelect(i){if(!Number.isInteger(i)||i<0||i>=(bfParse(bf.chart).chords?.length??0))return;bfStop(false);bfSelected=i;bfgSelectedPc=null;bfgSelectedFret=null;bfRender();document.querySelector('.bf-chords button.selected')?.focus()}
+function bfSet(k,v){bfStop(false);if(k==='key')bf.key=flNumber(v,0,11,bf.key,true);else if(k==='mode'&&flOwn(bfScaleModes,v))bf.mode=v;else if(k==='style'&&flOwn(bfModes,v))bf.style=v;else if(k==='bpm')bf.bpm=Math.max(40,Math.min(220,Number(v)||80));else if(k==='beats')bf.beats=Number(v)===3?3:4;else if(k==='division')bf.division=Number(v)===2?2:1;else if(k==='position')bf.position=flNumber(v,0,12,bf.position,true);else if(['loop','click','late'].includes(k))bf[k]=!!v;bfPersist();bfRender();if(bfgIsGuide())document.querySelector({key:'#bfKey',mode:'#bfMode',position:'#bfPosition'}[k]||'#bfgMoreToggle')?.focus()}
+function bfSelect(i){if(!Number.isInteger(i)||i<0||i>=(bfParse(bf.chart).chords?.length??0))return;bfStop(false);bfSelected=i;bfgSelectedPc=null;bfgSelectedFret=null;bfRender();(document.querySelector('#bfgTransition')||document.querySelector('.bf-chords button.selected'))?.focus()}
 function bfVariation(){bfStop(false);bf.variation=(bf.variation+1)%3;bfPersist();bfRender()}
 function bfRender(){if(page==='bassfill'&&$('#view'))$('#view').innerHTML=bfPage()}
-function bfDiagram(seq){
+function bfDiagram(seq,guide=null){
  const min=Math.max(0,Math.min(...seq.map(p=>p.f))-1),max=Math.min(20,Math.max(min+5,Math.max(...seq.map(p=>p.f))+1)),fs=Array.from({length:max-min+1},(_,i)=>min+i);
- let rows='<div class="bf-fret-head">Fret</div>'+fs.map(f=>'<div class="bf-fret-head">'+f+([3,5,7,9,12,15,17,19].includes(f)?' ·':'')+'</div>').join('');
- for(let s=3;s>=0;s--){rows+='<div class="bf-string">'+names.bass[s]+'</div>';for(const f of fs){const hits=seq.map((p,i)=>p.s===s&&p.f===f?i:-1).filter(i=>i>=0),p=seq[hits[0]],end=hits.includes(seq.length-1),start=hits.includes(0),cl=start||end?'root':p?.role||'';rows+='<button type="button" class="bf-fret '+(hits.length?'on '+cl:'')+'" data-bf-cell="'+s+'-'+f+'" onclick="bfHear('+(tuning.bass[s]+f)+')" aria-label="'+bfEsc(names.bass[s]+' '+f+' '+fullNote(tuning.bass[s]+f))+'">'+(p?'<span class="bf-dot"><strong>'+bfEsc(p.label)+'</strong><small>'+hits.map(i=>i===seq.length-1?'→':i+1).join(' · ')+'</small></span>':'<span class="bf-ghost">'+bfEsc(songNames[bfMod(tuning.bass[s]+f)])+'</span>')+'</button>'}}
- return '<div class="bf-neck-scroll" tabindex="0"><div class="bf-neck" style="--bf-frets:'+fs.length+'">'+rows+'</div></div>';
+ let rows='<div class="bf-fret-head">'+(guide?bfT('Fret','Ngăn'):'Fret')+'</div>'+fs.map(f=>'<div class="bf-fret-head">'+f+([3,5,7,9,12,15,17,19].includes(f)?' ·':'')+'</div>').join('');
+ for(let s=3;s>=0;s--){rows+='<div class="bf-string">'+names.bass[s]+(guide&& (s===0||s===3)?'<small>'+ (s===0?bfT('Low','Trầm'):bfT('High','Cao'))+'</small>':'')+'</div>';for(const f of fs){const hits=seq.map((p,i)=>p.s===s&&p.f===f?i:-1).filter(i=>i>=0),p=seq[hits[0]],end=hits.includes(seq.length-1),start=hits.includes(0),cl=start||end?'root':p?.role||'';rows+='<button type="button" class="bf-fret '+(hits.length?'on '+cl:'')+(guide&&end?' bfg-sample-target':'')+'" data-bf-cell="'+s+'-'+f+'" onclick="bfHear('+(tuning.bass[s]+f)+(guide?',-1,'+s+','+f:'')+')" aria-label="'+bfEsc((guide?bfT('String ','Dây ')+names.bass[s]+' · '+bfT('Fret ','Ngăn ')+f:names.bass[s]+' '+f)+' '+(guide?(p?.label||guide.byPc[bfMod(tuning.bass[s]+f)]||songNames[bfMod(tuning.bass[s]+f)]):fullNote(tuning.bass[s]+f))+(guide&&hits.length?' · '+bfT('Steps ','Thứ tự ')+hits.map(i=>i+1).join(', ')+(end?' · '+bfT('Target','Đích'):''):''))+'">'+(p?'<span class="bf-dot"><strong>'+bfEsc(p.label)+'</strong><small>'+hits.map(i=>guide?i+1:i===seq.length-1?'→':i+1).join(' · ')+'</small></span>':'<span class="bf-ghost">'+bfEsc((guide?.byPc[bfMod(tuning.bass[s]+f)])||songNames[bfMod(tuning.bass[s]+f)])+'</span>')+'</button>'}}
+ return '<div '+(guide?'id="bfgSampleNeck" aria-label="'+bfT('Numbered bass fretboard','Cần bass đánh số')+'" ':'')+'class="bf-neck-scroll" tabindex="0"><div class="bf-neck" style="--bf-frets:'+fs.length+'">'+rows+'</div></div>';
 }
 function bfPage(){
  if(typeof bfg!=='undefined'&&bfg.view==='guide')return bfgPage();
@@ -163,23 +163,23 @@ function bfSound(m,duration){
  const stop=()=>{const now=a.currentTime;g.gain.cancelScheduledValues(now);g.gain.setTargetAtTime(.0001,now,.012);os.forEach(o=>{try{o.stop(now+.05)}catch{}})};bfVoiceStops.add(stop);
  }catch{toast(bfT('Audio unavailable.','Không thể phát âm thanh.'))}
 }
-function bfHear(m,i=-1){bfStop(false);bfSound(m,.65);const seq=bfAll()[bfSelected]?.notes;bfFlash(i,seq?.[i])}
+function bfHear(m,i=-1,s=-1,f=-1){bfStop(false);bfSound(m,.65);const seq=i>=0?(bfgIsGuide()?bfgExample()?.notes:bfAll()[bfSelected]?.notes):null;bfFlash(i,seq?.[i]||(Number.isInteger(s)&&s>=0&&s<4&&Number.isInteger(f)&&f>=0&&f<=20&&tuning.bass[s]+f===m?{s,f}:null));const status=$('#bfStatus');if(bfgIsGuide()&&status)status.textContent=bfT('Single note · tap Listen to hear all steps.','Một nốt · bấm Nghe để nghe đủ các bước.')}
 function bfStop(update=true){if(bfTimer!==null){clearTimeout(bfTimer);bfTimer=null}bfPlaying=false;bfActive=-1;bfVoiceStops.forEach(fn=>{try{fn()}catch{}});bfVoiceStops.clear();if(update&&page==='bassfill')bfRender()}
 function bfPlay(full){
- bfStop(false);stopSequence();audio();const all=bfAll();if(!all.length)return;
- const ms=60000/bf.bpm/bf.division,n=bf.beats*bf.division;let bar=full?0:bfSelected,step=0;bfPlaying=true;
+ bfStop(false);stopSequence();audio();const guide=bfgIsGuide()&&!full,sample=guide?bfgExample():null,all=guide?(sample?[sample]:[]):bfAll();if(!all.length)return;
+ const settings=guide?sample.settings:bf,ms=60000/settings.bpm/settings.division,n=settings.beats*settings.division;let bar=guide||full?0:bfSelected,step=0;bfPlaying=true;
  const status=()=>$('#bfStatus');
  function tick(){
   if(!bfPlaying||page!=='bassfill')return;
   const entry=all[bar],p=entry.notes[step];
-  if(step===0&&bfSelected!==bar){bfSelected=bar;bfRender()}
+  if(!guide&&step===0&&bfSelected!==bar){bfSelected=bar;bfRender()}
   bfSound(p.midi,Math.min(1.5,ms/1000*.80));
-  if(bf.click&&step%bf.division===0)clickSound(step===0||step===n);
+  if(settings.click&&step%settings.division===0)clickSound(step===0||step===n);
   bfFlash(step,p);if(status())status().textContent=bfT('Playing: ','Đang phát: ')+entry.c.label+' → '+entry.next.label+' · '+p.label;
-  if(step===n&&bf.loop&&!full){step=0;bfTimer=setTimeout(tick,ms);return}if(step===n){bfPlaying=false;bfTimer=setTimeout(()=>{bfFlash(-1);if(status())status().textContent=bfT('Finished.','Hoàn thành.');bfTimer=null},ms);return}
+  if(step===n&&settings.loop&&!full){step=0;bfTimer=setTimeout(tick,ms);return}if(step===n){bfPlaying=false;bfTimer=setTimeout(()=>{bfFlash(-1);if(status())status().textContent=bfT('Finished.','Hoàn thành.');bfTimer=null},ms);return}
   step++;
   if(step===n){
-   if(full){const next=(bar+1)%all.length;if(next!==0||bf.loop){bar=next;step=0;}}
+   if(full){const next=(bar+1)%all.length;if(next!==0||settings.loop){bar=next;step=0;}}
    
   }
   bfTimer=setTimeout(tick,ms);
