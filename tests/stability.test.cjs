@@ -320,3 +320,39 @@ test('Guide playback follows the visible drill, stops on chord/genre/navigation 
  run('bfgSelect(bfgEntry().c.bass)');assert.equal(run('bfMod(sounds.at(-1))'),run('bfgEntry().c.bass'));
  run('bfStop(false)');assert.equal(run('bfVoiceStops.size'),0);
 });
+
+test('Guide explains numbered chord-tone steps, meter and target; controls precede the board',()=>{
+ const {run}=boot();
+ for(const lang of ['en','vi'])for(const beats of [3,4]){
+  run('uiLang='+JSON.stringify(lang)+';bf.beats='+beats);
+  const html=run('bfgPage()'),sample=html.slice(html.indexOf('class="card bfg-example"'),html.indexOf('class="card bfg-settings bfg-edit"'));
+  assert.ok(html.indexOf('id="bfgSampleTransport"')<html.indexOf('id="bfgSampleNeck"'));
+  assert.ok(html.indexOf('id="bfgSampleNeck"')<html.indexOf('id="bfgPickerToggle"'));
+  assert.match(sample,lang==='vi'?/Tiếp theo/:/Next note/);
+  assert.doesNotMatch(sample,/Lướt qua|Passing note|>Pass</i);
+  assert.match(sample,new RegExp('1–'+beats));
+  assert.match(sample,lang==='vi'?/phách 1 của ô nhịp sau/:/beat 1 of the next bar/);
+  assert.match(html,lang==='vi'?/Nốt lặp là các phách riêng/:/Repeated notes are separate beats/);
+ }
+ run("bfgSet('level','advanced')");assert.doesNotMatch(run('bfgPage()'),/id="bfgMore" hidden/);
+ run("bfgSet('level','intermediate')");assert.doesNotMatch(run('bfgPage()'),/id="bfgMore" hidden/);
+ run("bfgSet('level','beginner')");assert.match(run('bfgPage()'),/id="bfgMore" hidden/);
+ assert.doesNotMatch(boot({'fretlab-bass-genre-v1':'{"level":"advanced"}'}).run('bfgPage()'),/id="bfgMore" hidden/);
+});
+
+test('Guide metronome is opt-in and marks both downbeats without mutating classic settings',()=>{
+ const {run,storage}=boot();
+ run(`page='bassfill';bf.beats=3;bf.click=false;bf.bpm=80;
+  var ticks=[],sounds=[],timers=new Map(),timerId=0;
+  setTimeout=(fn,ms)=>{timers.set(++timerId,fn);return timerId};clearTimeout=id=>timers.delete(id);
+  audio=()=>({});stopSequence=()=>{};bfRender=()=>{};
+  clickSound=accent=>ticks.push(accent);bfSound=m=>sounds.push(m);
+  var drain=()=>{for(let i=0;i<20&&timers.size;i++){const [id,fn]=timers.entries().next().value;timers.delete(id);fn()}}
+ `);
+ run('bfPlay(false);drain()');assert.equal(run('ticks.length'),0);
+ run('sounds=[];bfgSetGuideClick(true);bfPlay(false);drain()');
+ assert.deepEqual([...run('ticks')],[true,false,false,true]);assert.equal(run('sounds.length'),4);
+ assert.equal(run('bf.click'),false);assert.equal(storage.has('fretlab-bass-fill-v1'),false);
+ run('ticks=[];bfPlay(false);bfgSetGuideClick(false);drain()');
+ assert.deepEqual([...run('ticks')],[true]);assert.equal(run('bfPlaying'),false);assert.equal(run('timers.size'),0);
+});
