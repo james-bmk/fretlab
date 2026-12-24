@@ -79,3 +79,29 @@
  .bfg-example{gap:5px;padding:8px}
  .bfg-example .bf-fret{min-height:42px}
 }
+
+/* Reference navigation stays inside the note-choice card, not over global navigation. */
+.bfg-reference-nav{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;min-width:0}
+.bfg-reference-nav .btn{min-height:44px;min-width:64px;padding:6px 10px;white-space:nowrap;touch-action:manipulation}
+.bfg-reference-current{min-width:0;text-align:center;display:grid;gap:1px;line-height:1.2;overflow-wrap:anywhere}
+.bfg-reference-current strong{color:var(--accent);font-size:16px}
+.bfg-reference-current small{font-size:11px;color:var(--muted)}
+.bfg-reference-steps{display:grid;gap:4px;margin:0;padding-left:22px;font-size:14px}
+.bfg-reference-steps strong{color:var(--accent)}
+#bfgResult{overflow:visible;min-width:0}
+#bfgResult #bfgNeck{scroll-margin-top:64px}
+#bfgResult .bf-fret,#bfgResult .bfg-notes button,#bfgResult summary{scroll-margin-top:68px;scroll-margin-bottom:130px}
+#bfgOtherStatus:empty{display:none}
+.bfg-music-theory{border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0}
+.bfg-music-theory summary{cursor:pointer;padding:10px 12px;min-height:44px;color:var(--txt);font-weight:650}
+.bfg-music-theory summary:focus-visible{outline:2px solid var(--txt);outline-offset:2px}
+.bfg-music-theory>div{display:grid;gap:8px;padding:0 12px 12px}
+.bfg-music-theory p{margin:0;overflow-wrap:anywhere}
+@media(max-width:600px){.bfg-reference-nav{gap:4px;padding:4px}.bfg-reference-nav .btn{min-width:58px;padding:5px 6px;font-size:13px}.bfg-reference-current strong{font-size:14px}.bfg-reference-steps{font-size:13px}}
+@media(max-height:480px) and (orientation:landscape){
+ .bfg-reference-nav{padding:4px}
+ #bfgResult .bf-fret{min-height:44px;padding:2px}
+ #bfgResult .bf-dot{min-width:34px;min-height:34px;padding:3px}
+ #bfgResult .bf-fret-head,#bfgResult .bf-string{min-height:24px}
+}
+@media(max-height:480px) and (orientation:landscape){#bfgResult{gap:6px}}

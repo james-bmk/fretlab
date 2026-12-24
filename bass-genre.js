@@ -81,6 +81,33 @@ function bfgEntry(){
  return {c:p.chords[i],next:p.chords[(i+1)%p.chords.length],chords:p.chords,index:i};
 }
 
+// Keep the reference at the same viewport position when the whole guide rerenders.
+function bfgRenderAtReference(selector){
+ const section=document.querySelector('#bfgResult'),neck=document.querySelector('#bfgNeck');
+ const top=section?.getBoundingClientRect().top, left=neck?.scrollLeft??0;
+ const x=window.scrollX??0,y=window.scrollY??0;
+ bfRender();
+ const newSection=document.querySelector('#bfgResult'),newNeck=document.querySelector('#bfgNeck');
+ const delta=top!=null&&newSection?newSection.getBoundingClientRect().top+window.scrollY-(top+y):0;
+ if(newNeck)newNeck.scrollLeft=left;
+ document.querySelector(selector)?.focus({preventScroll:true});
+ window.scrollTo({left:x,top:y+delta,behavior:'instant'});
+}
+function bfgMoveTransition(delta){
+ if(page!=='bassfill'||!bfgIsGuide()||(delta!==-1&&delta!==1))return;
+ const e=bfgEntry();if(!e)return;
+ bfStop(false);bfSelected=(e.index+delta+e.chords.length)%e.chords.length;
+ bfgSelectedPc=null;bfgSelectedFret=null;
+ bfgRenderAtReference(delta===-1?'#bfgPrev':'#bfgNext');
+}
+function bfgTransitionNav(e){
+ const t=bfT;
+ return '<div class="bfg-reference-nav" role="group" aria-label="'+t('Chord change navigation','Điều hướng đoạn đổi hợp âm')+'">'+
+ '<button id="bfgPrev" type="button" aria-describedby="bfgReferenceCurrent" class="btn secondary" onclick="bfgMoveTransition(-1)" aria-label="'+t('Previous chord change','Đoạn đổi hợp âm trước')+'">‹ '+t('Previous','Trước')+'</button>'+
+ '<div id="bfgReferenceCurrent" class="bfg-reference-current" aria-live="polite" aria-atomic="true"><strong>'+bfEsc(e.c.label)+' → '+bfEsc(e.next.label)+'</strong><small>'+ (e.index+1)+' / '+e.chords.length+'</small></div>'+
+ '<button id="bfgNext" type="button" aria-describedby="bfgReferenceCurrent" class="btn secondary" onclick="bfgMoveTransition(1)" aria-label="'+t('Next chord change','Đoạn đổi hợp âm sau')+'">'+t('Next','Sau')+' ›</button></div>';
+}
+
 // A basic chord-tone drill, using the existing bfPlan rather than a second generator.
 // All examples retain the current bass and next bass (including slash chords).
 // These are practice emphases, not a claim to reproduce a genre's groove.
@@ -182,10 +209,9 @@ function bfgSelect(pc,s=-1,f=-1){
  const a=bfgAnalyze(e.c,e.next,bf.key,bf.mode,bfg);
  if(!a.candidates.some(n=>n.pc===pc))return;
  bfStop(false);bfgSelectedPc=pc;bfgSelectedFret=Number.isInteger(s)&&s>=0&&s<4&&Number.isInteger(f)&&f>=0&&f<=20&&bfMod(tuning.bass[s]+f)===pc?{s,f}:null;
- bfRender();
- bfSound(bfgSelectedFret?tuning.bass[s]+f:bfAnchor(pc,bf.position).midi,.65);
  const selector=bfgSelectedFret?'[data-bfg-cell="'+s+'-'+f+'"]':'[data-bfg-note="'+pc+'"]';
- document.querySelector(selector)?.focus();
+ bfgRenderAtReference(selector);
+ bfSound(bfgSelectedFret?tuning.bass[s]+f:bfAnchor(pc,bf.position).midi,.65);
 }
 function bfgSwitch(){return '<div class="bfg-switch" data-bfg-field="view">'+Object.entries(bfgOptions.view).map(([k,l])=>'<button type="button" class="bf-pick-option'+(bfg.view===k?' selected':'')+'" aria-pressed="'+(bfg.view===k)+'" onclick="bfgSet(\'view\',\''+k+'\')">'+bfT(...l)+'</button>').join('')+'</div>'}
 function bfgChoices(k,heading,options){return '<fieldset class="bfg-choices" data-bfg-field="'+k+'"><legend>'+heading+'</legend><div>'+Object.entries(options).map(([v,l])=>'<button type="button" class="bf-pick-option'+(bfg[k]===v?' selected':'')+'" aria-pressed="'+(bfg[k]===v)+'" '+(k==='approach'&&!bfgApproachAllowed(bfg.level,v)?'disabled':'')+' onclick="bfgSet(\''+k+'\',\''+v+'\')">'+bfT(...l)+'</button>').join('')+'</div></fieldset>'}
@@ -211,11 +237,15 @@ function bfgPage(){
  const presets='<div class="bf-presets">'+['Dm7 – Fmaj7 – G7 – Cmaj7','C – G – Am – F','Dm7 – G7 – Cmaj7','Am – F – C – G','Am7 – D7'].map((p,i)=>'<button class="btn secondary" onclick="bfPreset('+i+')">'+p+'</button>').join('')+'</div>';
  const controls='<div class="bf-controls">'+field('bfKey',t('Key / tonic','Tông / chủ âm'),songNames.map((v,i)=>[i,bfgScaleInfo(i,bf.mode,i===bf.key?bfg.tonic:'auto').tonic]),bf.key)+field('bfMode',t('Scale / mode','Âm giai / mode'),Object.keys(bfScaleModes).map(m=>[m,t(...bfgModeLabels[m])]),bf.mode)+(bfgTonicAliases[bf.key].length>1?'<div class="field"><label for="bfgTonic">'+t('Tonic spelling','Cách viết chủ âm')+'</label><select id="bfgTonic" onchange="bfgSet(\'tonic\',this.value)">'+opts([['auto',t('Auto','Tự động')+' ('+a.spelling.auto+')'],...bfgTonicAliases[bf.key].map(v=>[v,v])],bfgTonicAliases[bf.key].includes(bfg.tonic)?bfg.tonic:'auto')+'</select></div>':'')+field('bfPosition',t('Preferred fret','Vùng ngăn ưu tiên'),[0,3,5,7,9,12],bf.position)+'</div>';
  const exampleExplanation='<section class="card bfg-sample-explanation"><h3>'+t('Why this exercise works','Vì sao câu mẫu này phù hợp?')+'</h3><p>'+t('Start on the bass of the current chord. The middle steps use notes from that chord, or repeat its bass. Repeated notes are separate beats: play each one. Land on the next chord’s bass on beat 1 of the next bar.','Bắt đầu bằng nốt bass của hợp âm hiện tại. Các bước giữa dùng nốt thuộc hợp âm đó hoặc lặp lại nốt bass. Nốt lặp là các phách riêng: đánh lại từng nốt. Đáp vào nốt bass của hợp âm kế tiếp ở phách 1 ô nhịp sau.')+'</p></section>';
- const explanation='<section class="card section bf-guide bfg-guide" id="bfgResult" tabindex="-1"><h2>'+t('Note choices: ','Các nốt có thể dùng: ')+bfEsc(c.label)+' → '+bfEsc(next.label)+'</h2><div class="bf-road"><div><span>'+t('CURRENT BASS','BASS HIỆN TẠI')+'</span><strong>'+bfEsc(c.bassName)+'</strong><small>'+bfEsc(c.label)+'</small></div><div><span>'+t('NEXT BASS / TARGET','BASS KẾ TIẾP / NỐT ĐÍCH')+'</span><strong>'+bfEsc(next.bassName)+'</strong><small>'+bfEsc(next.label)+'</small></div></div>'+
+ const musicOpen=document.querySelector('#bfgMusicTheory')?.open===true;
+ const musicTheory='<details id="bfgMusicTheory" class="bfg-music-theory" '+(musicOpen?'open':'')+'><summary>'+t('More music theory','Xem thêm nhạc lý')+'</summary><div>'+
  (a.mismatch.length?'<p class="bfg-warning" role="status">'+t('The selected scale misses chord tones: ','Âm giai đã chọn thiếu nốt hợp âm: ')+bfEsc(a.mismatch.map(pc=>songSpell(c,pc)).join(', '))+'. '+t('Diatonic colours are hidden; explicitly labelled blues or chromatic tensions may still appear.','Nốt màu trong tông bị ẩn; nốt căng blues hoặc nửa cung có nhãn riêng vẫn có thể xuất hiện.')+'</p>':'')+
- '<p class="small">'+t('Selected key and scale: ','Tông và âm giai đã chọn: ')+bfEsc(a.spelling.tonic+' '+t(...bfgModeLabels[bf.mode])+' · '+a.spelling.names.join(' · '))+'</p><p class="small">'+t('Chord-root modes containing every chord tone (not a guarantee for the whole song): ','Mode trên nốt gốc chứa đủ nốt hợp âm (không đảm bảo phù hợp cả bài): ')+bfEsc(a.compatible.map(m=>t(...bfgModeLabels[m])).join(', ')||'—')+'</p><p>'+t('Tap a highlighted note to understand its role. The notes are choices, not a playing sequence.','Chạm vào nốt được tô sáng để hiểu vai trò. Đây là các nốt để lựa chọn, không phải thứ tự chơi.')+'</p>'+
- '<p class="small bfg-scroll-hint">'+(basic?t('Swipe sideways on small screens.','Vuốt ngang trên màn hình nhỏ.'):t('Swipe sideways on small screens. A dashed ring marks genre focus.','Vuốt ngang trên màn hình nhỏ. Viền nét đứt đánh dấu nốt ưu tiên theo thể loại.'))+'</p>'+bfgNeck(c,next,a,n.pc)+'<p id="bfgOtherStatus" class="small" role="status"></p><div class="bf-legend"><span><i class="root"></i>'+t('Bass / target','Bass / đích')+'</span><span><i class="chord"></i>'+t('Chord tone','Nốt hợp âm')+'</span><span><i class="scale"></i>'+t('Scale tone','Nốt âm giai')+'</span><span><i class="passing"></i>'+t('Tension','Nốt căng')+'</span><span>→ '+t('Next bass (can also be a chord tone)','Bass kế tiếp (có thể đồng thời là nốt hợp âm)')+'</span></div>'+
- '<div class="bfg-notes">'+a.candidates.map(x=>'<button type="button" class="bf-pick-option'+(n.pc===x.pc?' selected':'')+'" data-bfg-note="'+x.pc+'" aria-pressed="'+(n.pc===x.pc)+'" onclick="bfgSelect('+x.pc+')"><strong>'+bfEsc(bfgName(c,next,x))+(x.target?' →':'')+'</strong><small>'+bfgRole(x)+(x.blue?' · '+x.blueDegree:'')+(x.essential?' · '+t('Essential','Cốt lõi'):'')+(x.focus?' · '+t('Genre focus','Ưu tiên thể loại'):'')+'</small></button>').join('')+'</div><div class="bfg-tip" role="status"><strong>'+bfEsc(bfgName(c,next,n))+' · '+bfgRole(n)+'</strong><p>'+bfEsc(bfgExplain(n,c,next))+'</p></div></section>';
+ '<p class="small">'+t('Selected key and scale: ','Tông và âm giai đã chọn: ')+bfEsc(a.spelling.tonic+' '+t(...bfgModeLabels[bf.mode])+' · '+a.spelling.names.join(' · '))+'</p><p class="small">'+t('Chord-root modes containing every chord tone (not a guarantee for the whole song): ','Mode trên nốt gốc chứa đủ nốt hợp âm (không đảm bảo phù hợp cả bài): ')+bfEsc(a.compatible.map(m=>t(...bfgModeLabels[m])).join(', ')||'—')+'</p></div></details>';
+ const explanation='<section class="card section bf-guide bfg-guide" id="bfgResult" tabindex="-1"><h2>'+t('Note choices','Các nốt có thể dùng')+'</h2>'+
+ '<ol class="bfg-reference-steps"><li>'+t('Start on the bass note ','Bắt đầu ở nốt bass ')+'<strong>'+bfEsc(c.bassName)+'</strong> '+t('(gold).','(vàng).')+'</li><li>'+t('Choose 2–3 highlighted notes in between.','Đi qua 2–3 nốt tô sáng tùy chọn.')+'</li><li>'+t('Land on ','Đáp vào nốt ')+'<strong>'+bfEsc(next.bassName)+' →</strong> '+t('when the chord changes.','khi đổi hợp âm.')+'</li></ol>'+
+ '<p class="small bfg-scroll-hint">'+(basic?t('Swipe sideways on small screens. Tap notes to hear and learn.','Vuốt ngang trên màn hình nhỏ. Chạm nốt để nghe và tìm hiểu.'):t('Swipe sideways. Dashed rings mark genre focus. Tap notes to hear and learn.','Vuốt ngang. Viền nét đứt đánh dấu nốt ưu tiên thể loại. Chạm nốt để nghe và tìm hiểu.'))+'</p>'+
+ bfgTransitionNav(e)+bfgNeck(c,next,a,n.pc)+'<p id="bfgOtherStatus" class="small" role="status"></p><div class="bf-legend"><span><i class="root"></i>'+t('Bass / target','Bass / đích')+'</span><span><i class="chord"></i>'+t('Chord tone','Nốt hợp âm')+'</span><span><i class="scale"></i>'+t('Scale tone','Nốt âm giai')+'</span><span><i class="passing"></i>'+t('Tension','Nốt căng')+'</span><span>→ '+t('Next bass (can also be a chord tone)','Bass kế tiếp (có thể đồng thời là nốt hợp âm)')+'</span></div>'+
+ '<div class="bfg-notes">'+a.candidates.map(x=>'<button type="button" class="bf-pick-option'+(n.pc===x.pc?' selected':'')+'" data-bfg-note="'+x.pc+'" aria-pressed="'+(n.pc===x.pc)+'" onclick="bfgSelect('+x.pc+')"><strong>'+bfEsc(bfgName(c,next,x))+(x.target?' →':'')+'</strong><small>'+bfgRole(x)+(x.blue?' · '+x.blueDegree:'')+(x.essential?' · '+t('Essential','Cốt lõi'):'')+(x.focus?' · '+t('Genre focus','Ưu tiên thể loại'):'')+'</small></button>').join('')+'</div><div class="bfg-tip" role="status"><strong>'+bfEsc(bfgName(c,next,n))+' · '+bfgRole(n)+'</strong><p>'+bfEsc(bfgExplain(n,c,next))+'</p></div>'+musicTheory+'</section>';
  return '<div class="bfg-page'+(basic?' bfg-basic':'')+'">'+heading(t('BASS WORKSHOP','THỰC HÀNH BASS'),t('Bass Fill Builder','Tạo câu bass fill'),t('Choose a chord change, listen, then follow the numbered frets.','Chọn đoạn đổi hợp âm, nghe và đánh theo số trên cần đàn.'))+bfgSwitch()+
  '<section class="card bfg-settings bfg-quick"><div class="bfg-selects"><div class="field"><label for="bfgTransition">'+t('Chord change','Đổi hợp âm')+'</label><select id="bfgTransition" onchange="bfSelect(Number(this.value))">'+opts(chords.map((x,i)=>[i,(i+1)+'. '+x.label+' → '+chords[(i+1)%chords.length].label]),index)+'</select></div><div class="field"><label for="bfgGenre">'+t('Genre','Thể loại')+'</label><select id="bfgGenre" onchange="bfgSet(\'genre\',this.value)">'+opts(Object.entries(bfgGenres).map(([k,g])=>[k,t(...g.label)]),bfg.genre)+'</select></div></div><button class="btn secondary bfg-quick-jump" type="button" onclick="bfgJumpExample()">'+t('Go to exercise ↓','Đến bài tập ↓')+'</button></section>'+
  bfgSampleCard(e,a)+

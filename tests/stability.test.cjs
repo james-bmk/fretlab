@@ -356,3 +356,57 @@ test('Guide metronome is opt-in and marks both downbeats without mutating classi
  run('ticks=[];bfPlay(false);bfgSetGuideClick(false);drain()');
  assert.deepEqual([...run('ticks')],[true]);assert.equal(run('bfPlaying'),false);assert.equal(run('timers.size'),0);
 });
+
+test('Reference navigation is bilingual, placed immediately before the fretboard, and theory is collapsed at all levels',()=>{
+ const {run}=boot();
+ run("bfApply('Am7 | Gm7 | C7/G')");
+ for(const lang of ['en','vi'])for(const level of ['beginner','intermediate','advanced']){
+  run('uiLang='+JSON.stringify(lang)+';bfgSet("level",'+JSON.stringify(level)+')');
+  const html=run('bfgPage()'),ref=html.slice(html.indexOf('id="bfgResult"'));
+  assert.match(ref,/id="bfgPrev"[^>]*onclick="bfgMoveTransition\(-1\)"/);
+  assert.match(ref,/id="bfgNext"[^>]*onclick="bfgMoveTransition\(1\)"/);
+  assert.match(ref,/aria-describedby="bfgReferenceCurrent"/);
+  assert.match(ref,/Am7 → Gm7/);
+  assert.match(ref,/<ol class="bfg-reference-steps"><li>.*?<\/li><li>.*?<\/li><li>.*?<\/li><\/ol>/);
+  assert.match(ref,lang==='vi'?/‹ Trước.*Sau ›/:/‹ Previous.*Next ›/);
+  assert.match(ref,lang==='vi'?/Đi qua 2–3 nốt tô sáng/:/Choose 2–3 highlighted notes/);
+  assert.match(ref,/id="bfgMusicTheory" class="bfg-music-theory"\s*>/);
+  assert.ok(ref.indexOf('id="bfgPrev"')<ref.indexOf('id="bfgNeck"'));
+  const theory=ref.slice(ref.indexOf('id="bfgMusicTheory"'));
+  assert.match(theory,lang==='vi'?/Xem thêm nhạc lý/:/More music theory/);
+  assert.match(theory,lang==='vi'?/Tông và âm giai đã chọn/:/Selected key and scale/);
+  assert.match(theory,lang==='vi'?/Mode trên nốt gốc/:/Chord-root modes/);
+  assert.doesNotMatch(ref.slice(0,ref.indexOf('id="bfgMusicTheory"')),/Selected key and scale:|Tông và âm giai đã chọn:/);
+ }
+ run('document.querySelector=s=>s==="#bfgMusicTheory"?{open:true}:null');
+ assert.match(run('bfgPage()'),/id="bfgMusicTheory" class="bfg-music-theory" open/);
+});
+
+test('Previous and next wrap, synchronize the selected transition, stop sound and preserve saved settings',()=>{
+ const {run,storage}=boot();
+ run("page='bassfill';bfApply('Am7 | Gm7 | C7/G');bfRender=()=>{};bfgSelectedPc=9;bfgSelectedFret={s:0,f:5}");
+ const before=[...storage];
+ run(`var stopped=0,cancelled=0;bfPlaying=true;bfTimer=17;clearTimeout=id=>{if(id===17)cancelled++};bfVoiceStops.add(()=>stopped++);
+ bfgMoveTransition(1)`);
+ assert.equal(run('bfSelected'),1);assert.equal(run('bfgEntry().next.bassName'),'G');
+ assert.equal(run('bfPlaying'),false);assert.equal(run('bfTimer'),null);assert.equal(run('stopped'),1);assert.equal(run('cancelled'),1);
+ assert.equal(run('bfgSelectedPc'),null);assert.equal(run('bfgSelectedFret'),null);
+ assert.match(run('bfgPage()'),/value="1" selected>2\. Gm7 → C7\/G/);
+ run('bfgMoveTransition(-1);bfgMoveTransition(-1)');assert.equal(run('bfSelected'),2);
+ run('bfgMoveTransition(1);bfgMoveTransition(999)');assert.equal(run('bfSelected'),0);
+ run("page='today';bfgMoveTransition(1)");assert.equal(run('bfSelected'),0);
+ run("page='bassfill';bfgOpenClassic();bfgMoveTransition(1)");assert.equal(run('bfSelected'),0);
+ assert.deepEqual([...storage],before);
+});
+
+test('Reference rerender restores focus without scrolling, preserves horizontal offset and compensates upstream layout changes',()=>{
+ const {run}=boot();
+ run(`page='bassfill';bfApply('Am7 | Gm7 | C');
+ var newRender=false,oldNeck={scrollLeft:91},newNeck={scrollLeft:0},focused='',focusOpts=null,scrollOpts=null;
+ window.scrollY=600;window.scrollX=0;window.scrollTo=o=>{scrollOpts=o;window.scrollY=o.top};
+ document.querySelector=s=>s==='#bfgResult'?{getBoundingClientRect:()=>({top:newRender?-180:-200})}:s==='#bfgNeck'?(newRender?newNeck:oldNeck):s==='#bfgNext'||s==='#bfgPrev'?{focus:o=>{focused=s;focusOpts=o}}:null;
+ bfRender=()=>{newRender=true};bfgMoveTransition(1)`);
+ assert.equal(run('focused'),'#bfgNext');assert.equal(run('focusOpts.preventScroll'),true);
+ assert.equal(run('scrollOpts.behavior'),'instant');assert.equal(run('scrollOpts.top'),620);
+ assert.equal(run('newNeck.scrollLeft'),91);
+});
