@@ -410,3 +410,56 @@ test('Reference rerender restores focus without scrolling, preserves horizontal 
  assert.equal(run('scrollOpts.behavior'),'instant');assert.equal(run('scrollOpts.top'),620);
  assert.equal(run('newNeck.scrollLeft'),91);
 });
+
+test('At the page bottom a shorter reference card retains enough height to prevent scroll clamping',()=>{
+ const {run}=boot();
+ run(`page='bassfill';bfApply('C/E | E5 | Bbm7b5 | G#sus4 | Dm9');bfgSet('level','intermediate');
+ var sectionTop=800,naturalHeight=1050,style={},maxScroll=1600,focused='',scrollLeft=32;
+ window.scrollY=1600;window.scrollX=0;
+ var card={style,getBoundingClientRect:()=>({top:sectionTop-window.scrollY,height:Math.max(naturalHeight,parseFloat(style.minHeight)||0)})};
+ document.querySelector=s=>s==='#bfgResult'?card:s==='#bfgNeck'?{get scrollLeft(){return scrollLeft},set scrollLeft(v){scrollLeft=v}}:s==='#bfgNext'?{focus:()=>{focused=s}}:null;
+ var shrinkTo=922;
+ bfRender=()=>{naturalHeight=shrinkTo;style={};card.style=style;window.scrollY=Math.min(window.scrollY,maxScroll-(1050-naturalHeight))};
+ window.scrollTo=o=>{window.scrollY=Math.min(o.top,maxScroll-(1050-card.getBoundingClientRect().height))};
+ bfgMoveTransition(1)`);
+ assert.equal(run('style.minHeight'),'1050px');assert.equal(run('window.scrollY'),1600);
+ assert.equal(run('card.getBoundingClientRect().top'),-800);assert.equal(run('focused'),'#bfgNext');
+ run('shrinkTo=890;bfgMoveTransition(1)');
+ assert.equal(run('style.minHeight'),'1050px');assert.equal(run('window.scrollY'),1600);
+ run('shrinkTo=1100;bfgMoveTransition(1)');
+ assert.equal(run('style.minHeight'),undefined);assert.equal(run('window.scrollY'),1600);
+ assert.match(fs.readFileSync(path.join(root,'bass-genre.css'),'utf8'),/#bfgResult\{align-content:start\}/);
+});
+
+test('The sample provides its own navigation with distinct IDs and keeps focus and horizontal scroll',()=>{
+ const {run,storage}=boot();
+ run("page='bassfill';bfApply('Am7 | Gm7 | C7/G');bfgSet('level','beginner')");
+ for(const lang of ['en','vi']){
+  run('uiLang='+JSON.stringify(lang));const html=run('bfgPage()');
+  assert.match(html,/id="bfgSamplePrev"[^>]*onclick="bfgMoveTransition\(-1,true\)"/);
+  assert.match(html,/id="bfgSampleNext"[^>]*onclick="bfgMoveTransition\(1,true\)"/);
+  assert.match(html,/id="bfgSampleReferenceCurrent"/);
+  assert.ok(html.indexOf('id="bfgSampleNeck"')<html.indexOf('id="bfgSampleNext"'));
+  assert.ok(html.indexOf('id="bfgSampleNext"')<html.indexOf('id="bfgTheory"'));
+  assert.match(html,/id="bfgTheory" hidden/);
+ }
+ const before=[...storage];
+ run(`var selectedFocus='',sampleNeck={scrollLeft:50},cancelled=0;window.scrollY=600;
+ document.querySelector=s=>s==='.bfg-example'?{getBoundingClientRect:()=>({top:120,height:500})}:s==='#bfgSampleNeck'?sampleNeck:s==='#bfgSampleNext'?{focus:o=>{selectedFocus=s; if(!o.preventScroll)throw Error('focus scrolled')}}:null;
+ bfPlaying=true;bfVoiceStops.add(()=>cancelled++);bfRender=()=>{sampleNeck={scrollLeft:0}};
+ bfgMoveTransition(1,true)`);
+ assert.equal(run('bfSelected'),1);assert.equal(run('selectedFocus'),'#bfgSampleNext');
+ assert.equal(run('sampleNeck.scrollLeft'),50);assert.equal(run('cancelled'),1);assert.equal(run('bfPlaying'),false);
+ assert.deepEqual([...storage],before);
+});
+
+test('Scale mismatch warning remains visible outside collapsed music theory in both languages',()=>{
+ const {run}=boot();
+ run("bfApply('C7 | F');bf.key=0;bf.mode='major';bfgSet('level','intermediate')");
+ for(const lang of ['en','vi']){
+  run('uiLang='+JSON.stringify(lang));const html=run('bfgPage()'),ref=html.slice(html.indexOf('id="bfgResult"')),i=ref.indexOf('id="bfgMusicTheory"');
+  const warning=lang==='vi'?/Âm giai đã chọn thiếu nốt hợp âm:/:/The selected scale misses chord tones:/;
+  assert.match(ref.slice(0,i),warning);assert.doesNotMatch(ref.slice(i),warning);
+  assert.match(ref,/id="bfgMusicTheory" class="bfg-music-theory"\s*>/);
+ }
+});
