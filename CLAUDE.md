@@ -11,6 +11,7 @@ Navigation is defined by `navs` in `app.js`. Root files are the production sourc
 | --- | --- |
 | Shell, navigation, Home, Fretboard, Ear training, audio | `app.js`, `curriculum.js` |
 | Piano | `piano.js` |
+| Piano Companion: voicings, voice leading, two hands, chord finder (bilingual in file) | `companion.js`, `companion.css` |
 | Songs: songbook, chord charts, import, transpose | `songs.js`, `discovery.js`, `spotify-local.js`, `chord-csv-worker.js` |
 | Progression Builder | `builder.js` |
 | Bass Fill Builder | `bass-fill.js`, `bass-fill.css` |
@@ -64,6 +65,7 @@ authorization. Use original or public-domain examples. Users' own imports stay o
 - Never commit API keys, tokens, credentials or user songbooks. Frontend code cannot keep secrets.
 - Preserve stored data: `localStorage` keys `fretlab-data-v1`, `fretlab-songbook-v1`,
   `fretlab-songbook-recovery-*`, `fretlab-builder-v1`, `fretlab-bass-fill-v1`, `fretlab-lang-v1`,
+  `fretlab-companion-v1`,
   and IndexedDB `fretlab-chordonomicon-v1`. Never rename, clear or change their shape without a
   backward-compatible migration that keeps the original recoverable.
 
