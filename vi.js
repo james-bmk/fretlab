@@ -438,7 +438,7 @@ function viTranslate(s){
  return s.replace(t,v);
 }
 for(const line of 'Theory|Nhạc lý\nMusic theory|Nhạc lý ứng dụng\nUnderstand modes, chord relationships and the interactive circle of fifths.|Hiểu các mode, quan hệ hợp âm và vòng tròn quãng 5 tương tác.\nUnderstand this scale|Hiểu âm giai này\nExplore key relationships|Xem quan hệ tông'.split('\n')){const i=line.indexOf('|');viDict.set(line.slice(0,i),line.slice(i+1))}
-const viSkip='.theory-content,.cp-content,script,style,textarea,pre,code,.song-lyric-row,.song-section-title,.song-section>h3,.song-card-body h3,.song-card-body>p,.song-title-row h1,.song-title-row>div>p:not(.small),#uiLanguage';
+const viSkip='.theory-content,.cp-content,.bfg-settings,.bfg-guide,.bfg-switch,script,style,textarea,pre,code,.song-lyric-row,.song-section-title,.song-section>h3,.song-card-body h3,.song-card-body>p,.song-title-row h1,.song-title-row>div>p:not(.small),#uiLanguage';
 function viText(node){
  const parent=node.parentElement;if(!parent||parent.closest(viSkip))return;
  const old=viTexts.get(node),now=node.nodeValue,original=old&&now===old.translated?old.original:now;

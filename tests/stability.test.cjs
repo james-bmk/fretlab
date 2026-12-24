@@ -128,3 +128,122 @@ test('Piano Companion selections persist and hostile stored values are rejected'
  const partial=boot({'fretlab-companion-v1':JSON.stringify({seq:Array(40).fill({pc:1,q:'m7',x:'<img>'}),locks:{0:'"><img>'},extra:1})});
  assert.equal(partial.run('cpSeq.length'),12);assert.equal(partial.run('JSON.stringify([cpSeq[0],cpLocks])'),'[{"pc":1,"q":"m7"},{}]');
 });
+
+
+test('Bass genre guide preserves actual chord and slash bass, next target, and key constraints for every root',()=>{
+ const {run}=boot();
+ const n=run(`(()=>{let count=0;for(const root of songNames)for(const q of Object.keys(songQualities)){
+  const c=parseSongChord(root+q+'/D'),next=parseSongChord('G/B');
+  for(const genre of Object.keys(bfgGenres))for(const level of Object.keys(bfgOptions.level)){
+   const a=bfgAnalyze(c,next,0,'major',{genre,level});
+   const notes=a.candidates;
+   if(![...c.pcs,c.bass,next.bass].every(pc=>notes.some(n=>n.pc===pc)))throw Error('missing chord or bass');
+   if(notes.filter(n=>n.target).length!==1||!notes.find(n=>n.target&&n.pc===11))throw Error('target');
+   if(notes.find(n=>n.pc===c.bass).role!=='bass')throw Error('slash bass');
+   if(new Set(notes.map(n=>n.pc)).size!==notes.length)throw Error('duplicate');
+   if(notes.some(n=>n.role==='scale'&&!a.scale.includes(n.pc)))throw Error('outside scale');
+   if((level==='beginner'||a.mismatch.length)&&notes.some(n=>n.role==='scale'))throw Error('unexpected scale colour');
+   count++;
+  }
+ }return count})()`);
+ assert.ok(n>7000,n+' cases');
+});
+test('Bass genre guide differentiates note pools and makes chromatic tensions opt-in',()=>{
+ const {run}=boot();
+ assert.equal(run(`(()=>{const c=parseSongChord('Dm7'),next=parseSongChord('G7');return bfgAnalyze(c,next,0,'major',{genre:'pop',level:'intermediate'}).candidates.length>bfgAnalyze(c,next,0,'major',{genre:'rock',level:'intermediate'}).candidates.length})()`),true);
+ assert.equal(run(`bfgAnalyze(parseSongChord('Dm7'),parseSongChord('G7'),0,'major',{approach:'chromatic',level:'intermediate'}).candidates.some(n=>n.role==='tension')`),false);
+ assert.equal(run(`bfgAnalyze(parseSongChord('Dm7'),parseSongChord('G7'),0,'major',{approach:'chromatic',level:'advanced'}).candidates.some(n=>n.approach&&n.role==='tension')`),true);
+});
+test('Bass genre settings survive reload without mutating existing bass or user data',()=>{
+ const old=JSON.stringify({chart:'Dm7 | G/B',position:5});
+ const {run,storage}=boot({'fretlab-bass-fill-v1':old,'fretlab-bass-genre-v1':'{"genre":"__proto__","level":"bad","density":4,"view":"constructor"}'});
+ assert.equal(run('bfg.genre'),'indie');assert.equal(run('bfg.view'),'guide');
+ run("bfgSet('genre','funk');bfgSet('level','advanced');bfgSet('density','sparse');bfgSet('view','classic');bfgSet('bad','x');bfgSet('genre','<img>')");
+ assert.equal(storage.get('fretlab-bass-fill-v1'),old);
+ const re=boot(Object.fromEntries(storage));assert.equal(re.run('bfg.genre'),'funk');assert.equal(re.run('bfg.level'),'advanced');assert.equal(re.run('bfg.view'),'classic');
+ assert.match(re.run('bfPage()'),/Play this fill/);
+ re.run("bfgSet('view','guide');uiLang='vi'");assert.match(re.run('bfPage()'),/Thể loại và cách xử lý/);
+ assert.doesNotMatch(re.run('bfPage()'),/Play this fill/);
+});
+
+test('Bass links from the songbook and progression builder open the classic builder with source tempo',()=>{
+ const {run}=boot();
+ // Stub only navigation, not the import or rendering logic.
+ run("go=p=>{page=p};builder.items=[{chord:'Dm7'},{chord:'G7'}];builder.bpm=112;builder.beats=3;bfg.view='guide';bfFromBuilder()");
+ assert.equal(run('bfg.view'),'classic');assert.equal(run('page'),'bassfill');assert.equal(run('bf.bpm'),112);assert.equal(run('bf.beats'),3);
+ assert.match(run('bfPage()'),/Play this fill/);
+ run("bfg.view='guide';songCurrent=()=>({title:'Test',chart:'| Dm7 | G7 |',key:'C'});songBpm=96;songBeat=4;bfFromSong()");
+ assert.equal(run('bfg.view'),'classic');assert.equal(run('bf.bpm'),96);assert.equal(run('bf.beats'),4);
+ for(const lang of ['en','vi']){run('uiLang='+JSON.stringify(lang));assert.match(run('bfPage()'),lang==='en'?/Play this fill/:/Nghe câu fill này/)}
+});
+test('Genre focus is distinct from essential harmony at all levels',()=>{
+ const {run}=boot();
+ for(const level of ['beginner','intermediate','advanced']){
+  const count=run(`(()=>{const c=parseSongChord('Dm7'),next=parseSongChord('G7');return new Set(Object.keys(bfgGenres).map(genre=>bfgAnalyze(c,next,0,'major',{genre,level:'${level}'}).candidates.filter(n=>n.focus).map(n=>n.pc).join(','))).size})()`);
+  assert.ok(count>=4,'genre focus diversity '+level+': '+count);
+ }
+ assert.equal(run(`(()=>{for(const genre of Object.keys(bfgGenres))for(const label of ['C7','Csus4','Am/G','Cdim','Caug','Cmaj9']){
+ const c=parseSongChord(label),a=bfgAnalyze(c,parseSongChord('F7'),0,'major',{genre});
+ if(!a.candidates.find(n=>n.pc===c.bass&&n.essential)||!a.candidates.find(n=>n.pc===c.pc&&n.essential))return false;
+ if(c.labels.some((d,i)=>d!=='5'&&!a.candidates.some(n=>n.pc===c.pcs[i]&&n.essential)))return false;
+ }return true})()`),true);
+});
+test('Advanced dominant blues exposes correctly named flat third and flat fifth tensions in every root and key',()=>{
+ const {run}=boot();
+ assert.equal(run(`(()=>{for(const root of songNames){const c=parseSongChord(root+'7'),next=parseSongChord('F7');for(const mode of ['major','mixolydian']){
+ const a=bfgAnalyze(c,next,c.pc,mode,{genre:'blues',level:'advanced'});
+ for(const [relative,degree] of [[3,'♭3'],[6,'♭5']]){const n=a.candidates.find(n=>n.pc===bfMod(c.pc+relative));if(!n||n.role!=='tension'||n.blueDegree!==degree||songPC(bfgName(c,next,n))!==n.pc)return false;}
+ if(a.candidates.some(n=>n.role==='scale'&&[2,9].includes(bfMod(n.pc-c.pc))))return false;
+ }}return true})()`),true);
+ assert.equal(run(`bfgName(parseSongChord('C7'),parseSongChord('F7'),bfgAnalyze(parseSongChord('C7'),parseSongChord('F7'),0,'major',{genre:'blues',level:'advanced'}).candidates.find(n=>n.blueDegree==='♭5'))`),'G♭');
+});
+test('Guide spells diatonic note letters by the selected key and locks unavailable approaches',()=>{
+ const {run}=boot();
+ for(const [chord,key,pc,expected] of [['E',4,3,'D♯'],['A',9,8,'G♯']]){
+  assert.equal(run(`(()=>{const c=parseSongChord('${chord}'),next=parseSongChord('C');return bfgName(c,next,bfgAnalyze(c,next,${key},'major',{level:'intermediate',approach:'scale'}).candidates.find(n=>n.pc===${pc}))})()`),expected);
+ }
+ assert.equal(run("bfgSanitize({level:'intermediate',approach:'chromatic'}).approach"),'auto');
+ assert.equal(run("bfgSanitize({level:'beginner',approach:'scale'}).approach"),'auto');
+ run("bfgSet('level','advanced');bfgSet('approach','chromatic');bfgSet('level','beginner')");
+ assert.equal(run('bfg.approach'),'auto');assert.match(run('bfgPage()'),/disabled onclick="bfgSet\('approach','chromatic'\)"/);
+ run("uiLang='vi';bfgPickerOpen=true");assert.match(run('bfPage()'),/Áp dụng hợp âm/);
+ assert.doesNotMatch(run('bfPage()'),/>Tạo fill<\/button>/);
+});
+
+test('Genre guide uses conventional major and minor spellings in all twelve pitch classes',()=>{
+ const {run}=boot();
+ const major=['C D E F G A B','D♭ E♭ F G♭ A♭ B♭ C','D E F♯ G A B C♯','E♭ F G A♭ B♭ C D','E F♯ G♯ A B C♯ D♯','F G A B♭ C D E','F♯ G♯ A♯ B C♯ D♯ E♯','G A B C D E F♯','A♭ B♭ C D♭ E♭ F G','A B C♯ D E F♯ G♯','B♭ C D E♭ F G A','B C♯ D♯ E F♯ G♯ A♯'];
+ const minor=['C D E♭ F G A♭ B♭','C♯ D♯ E F♯ G♯ A B','D E F G A B♭ C','E♭ F G♭ A♭ B♭ C♭ D♭','E F♯ G A B C D','F G A♭ B♭ C D♭ E♭','F♯ G♯ A B C♯ D E','G A B♭ C D E♭ F','G♯ A♯ B C♯ D♯ E F♯','A B C D E F G','B♭ C D♭ E♭ F G♭ A♭','B C♯ D E F♯ G A'];
+ for(const [mode,expected] of [['major',major],['minor',minor]])for(let pc=0;pc<12;pc++){
+  assert.equal(run(`bfgScaleInfo(${pc},'${mode}').names.join(' ')`),expected[pc],mode+' '+pc);
+ }
+ assert.equal(run(`bfgScaleInfo(1,'major','C♯').names.join(' ')`),'C♯ D♯ E♯ F♯ G♯ A♯ B♯');
+ assert.equal(run(`bfgScaleInfo(8,'minor','A♭').names.join(' ')`),'A♭ B♭ C♭ D♭ E♭ F♭ G♭');
+ assert.equal(run(`bfgScaleInfo(1,'major','G♯').tonic`),'D♭');
+ assert.equal(run(`(()=>{for(let pc=0;pc<12;pc++)for(const mode of Object.keys(bfScaleModes))for(const tonic of ['auto',...bfgTonicAliases[pc]]){
+ const a=bfgScaleInfo(pc,mode,tonic);if(new Set(a.names.map(n=>n[0])).size!==7||a.names.some((n,i)=>songPC(n)!==a.scale[i]))return false;
+ }return true})()`),true);
+});
+test('Enharmonic override persists, applies to unhighlighted scale frets, and rejects unrelated spellings',()=>{
+ const {run,storage}=boot();
+ run("bfApply('E | B');bfSet('key',4);bfgSet('level','beginner')");
+ const html=run('bfgPage()');
+ assert.match(html,/class="bf-ghost">D♯<\/span>/);
+ assert.doesNotMatch(html,/class="bf-ghost">E♭<\/span>/);
+ run("bfSet('key',1);bfgSet('tonic','C♯');bfgSet('tonic','G♯')");
+ assert.equal(run('bfg.tonic'),'C♯');
+ assert.match(run('bfgPage()'),/C♯ D♯ E♯|C♯ · D♯ · E♯/);
+ assert.equal(boot(Object.fromEntries(storage)).run('bfg.tonic'),'C♯');
+ assert.equal(run("bfgSanitize({tonic:'<img>'}).tonic"),'auto');
+ run("bfSet('key',8);bfSet('mode','minor')");
+ assert.match(run('bfgPage()'),/G♯ · A♯ · B · C♯ · D♯ · E · F♯/);
+});
+test('Guide labels actual chord-only or colour-note scope and exposes a focusable fretboard jump target',()=>{
+ const {run}=boot();
+ run("bfApply('C7 | F7');bfgSet('genre','blues');bfgSet('level','beginner')");
+ assert.match(run('bfgPage()'),/Blues · Chord \/ reference focus/);
+ assert.doesNotMatch(run('bfgPage()'),/Blues · Blues colour tensions/);
+ assert.match(run('bfgPage()'),/id="bfgNeck" class="bf-neck-scroll" tabindex="0"/);
+ run("bfgSet('level','advanced')");
+ assert.match(run('bfgPage()'),/Blues · Blues colour tensions/);
+});
