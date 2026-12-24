@@ -18,3 +18,12 @@
 @media(max-width:760px){.bfe-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.bfe-actions button{flex:1 1 auto}.bfe-route small{flex-basis:100%;margin:0}.bfe-slots{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .bfg-switch button{min-width:0;overflow-wrap:anywhere}
 .bfe-context .section-title,.bfe-work .section-title,.bfe-library .section-title{flex-wrap:wrap;gap:8px}
+/* Keep the selected time slot near the instrument on narrow screens. */
+.bfe-library input#bfe-name{width:100%;min-height:44px;padding:8px 10px;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;font:inherit}
+#bfe-library-title:focus-visible{outline:2px solid var(--txt);outline-offset:3px}
+@media(max-width:760px){
+ .bfe-work{gap:8px}
+ .bfe-slots{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(70px,23%);overflow-x:auto;padding:3px 2px 7px;scroll-snap-type:x proximity}
+ .bfe-slot{scroll-snap-align:center;min-height:64px}
+ .bfe-fret-top{flex-wrap:wrap}
+}

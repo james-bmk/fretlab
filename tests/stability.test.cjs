@@ -3,9 +3,9 @@
 // Run from the repository root: node --test tests/stability.test.cjs
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
 const root=path.resolve(__dirname,'..');
-function boot(seed={}){
- const storage=new Map(Object.entries(seed));const app={innerHTML:''},toast={textContent:'',classList:{add(){},remove(){}}};
- const ctx=vm.createContext({console,structuredClone,TextDecoder,TextEncoder,URL,Blob,setTimeout,clearTimeout,queueMicrotask,window:{innerWidth:390,scrollTo(){},scrollY:0},document:{querySelector:s=>s==='#app'?app:s==='#toast'?toast:null,querySelectorAll:()=>[],addEventListener(){},getElementById(){return null}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))}});
+function boot(seed={},sharedStorage=null,locks=null){
+ const storage=sharedStorage||new Map(Object.entries(seed));const app={innerHTML:''},toast={textContent:'',classList:{add(){},remove(){}}};
+ const ctx=vm.createContext({navigator:locks?{locks}:undefined,console,structuredClone,TextDecoder,TextEncoder,URL,Blob,setTimeout,clearTimeout,queueMicrotask,window:{innerWidth:390,scrollTo(){},scrollY:0},document:{querySelector:s=>s==='#app'?app:s==='#toast'?toast:null,querySelectorAll:()=>[],addEventListener(){},getElementById(){return null}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))}});
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const m of index.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"><\/script>/g)){
   let code=fs.readFileSync(path.join(root,m[1]),'utf8');
@@ -306,4 +306,78 @@ test('Custom editor playback invokes existing bass sound only for entered notes,
  run("bfeInit();bfg.view='editor';page='bassfill';bfePut(0,3);bfeSelect(1);bfeSetCell('rest');bfeSelect(3);bfePut(1,5);var played=[];var pending=[];bfSound=(m,d)=>played.push(m);setTimeout=fn=>{pending.push(fn);return 1};clearTimeout=()=>{pending=[]};bfePlay();while(pending.length)pending.shift()()");
  assert.equal(run('JSON.stringify(played)'),'[31,38]');assert.equal(run('bfPlaying'),false);
  run('played=[];bfePlay();bfStop(false);while(pending.length)pending.shift()()');assert.equal(run('played.length'),1);assert.equal(run('bfPlaying'),false);
+});
+
+test('Custom editor stale tab autosaves preserve other saved fills and reject stale overwrites',()=>{
+ const shared=new Map(),a=boot({},shared),b=boot({},shared);
+ a.run('bfeInit();confirm=()=>true');b.run('bfeInit();confirm=()=>true');
+ a.run("bfePut(0,8);bfeDraftName('A');bfeSave()");
+ b.run("bfePut(0,9);bfeDraftName('B');bfeSave()");
+ assert.equal(JSON.parse(shared.get('fretlab-bass-editor-v1')).saved.length,2);
+ assert.equal(a.run('bfeState.draft.slots[0].f'),8);
+ a.run("bfePut(0,10)");assert.equal(JSON.parse(shared.get('fretlab-bass-editor-v1')).saved.length,2);
+ b.run('bfeLoad(1);bfePut(0,11);bfeSave()');
+ a.run('bfeSave()');assert.match(a.run('bfeMessage'),/changed in another tab/);
+ assert.equal(JSON.parse(shared.get('fretlab-bass-editor-v1')).saved[0].draft.slots[0].f,11);
+ a.run('bfeSave(true)');assert.equal(JSON.parse(shared.get('fretlab-bass-editor-v1')).saved.length,3);
+ b.run('bfeDelete(1)');a.run('bfePut(0,12)');
+ assert.equal(JSON.parse(shared.get('fretlab-bass-editor-v1')).saved.some(x=>x.id===1),false);
+});
+test('Custom editor serializes overlapping writes from two tabs using Web Locks',async()=>{
+ const shared=new Map();let tail=Promise.resolve(),inLock=false,count=0;
+ const locks={request(name,fn){assert.equal(name,'fretlab-bass-editor-v1');const job=tail.then(()=>{assert.equal(inLock,false);inLock=true;count++;try{return fn()}finally{inLock=false}});tail=job.catch(()=>{});return job}};
+ const a=boot({},shared,locks),b=boot({},shared,locks);
+ a.run("bfeInit();bfePut(0,8);bfeDraftName('A');bfeSave()");
+ b.run("bfeInit();bfePut(0,9);bfeDraftName('B');bfeSave()");
+ await tail;
+ const saved=JSON.parse(shared.get('fretlab-bass-editor-v1')).saved;
+ assert.deepEqual(saved.map(x=>x.draft.name),['A','B']);assert.ok(count>=6);
+ assert.equal(a.run('bfeState.draft.name'),'A');assert.equal(b.run('bfeState.draft.name'),'B');
+});
+test('Custom editor backs up invalid JSON and partially unreadable library before replacement, blocks unsafe repair',()=>{
+ const key='fretlab-bass-editor-v1',raw='{"draft":';
+ const a=boot({[key]:raw});a.run('bfeInit();bfePut(0,8)');
+ assert.ok([...a.storage].some(([k,v])=>k.startsWith('fretlab-bass-editor-recovery-')&&v===raw));
+ assert.equal(a.run('bfeRecoveryNotice'),true);
+ const b=boot({[key]:raw});b.run("localStorage.setItem=()=>{throw Error('quota')};bfeInit();bfePut(0,8)");
+ assert.equal(b.storage.get(key),raw);assert.equal(b.run('bfeStorageError'),true);
+ const c=boot();c.run("bfeInit();bfePut(0,8);bfeDraftName('Keep');bfeSave()");
+ const valid=JSON.parse(c.storage.get(key));valid.saved.push({id:2,draft:{...valid.saved[0].draft,name:'Unsupported',current:'invalid'}});
+ const partial=JSON.stringify(valid),d=boot({[key]:partial});d.run('bfeInit();bfePut(0,9)');
+ assert.equal(JSON.parse(d.storage.get(key)).saved.length,1);
+ assert.ok([...d.storage].some(([k,v])=>k.startsWith('fretlab-bass-editor-recovery-')&&v===partial));
+});
+test('Custom editor Undo and Redo preserve name, rename keeps history and grid conversions retain duration',()=>{
+ const {run,storage}=boot();
+ run("bfeInit();bfePut(0,8);bfeDraftName('My name');bfeUndo()");
+ assert.equal(run('bfeState.draft.name'),'My name');assert.equal(run('bfeState.draft.slots[0]'),null);
+ run("bfeUndo(true);bfeSave();prompt=()=> 'New name';bfeRename(1);bfeUndo()");
+ assert.equal(run('bfeState.draft.name'),'New name');assert.equal(run('bfeState.draft.slots[0]'),null);
+ run('bfeUndo(true);bfeSetting("division",4)');
+ assert.equal(run('bfeDurationTicks(bfeState.draft,0)'),4);assert.equal(run('bfeHeld(bfeState.draft,1)'),true);
+ const re=boot(Object.fromEntries(storage));re.run('bfeInit()');assert.equal(re.run('bfeDurationTicks(bfeState.draft,0)'),4);
+ run('bfeSelect(2);bfeSetCell("rest")');assert.equal(run('bfeDurationTicks(bfeState.draft,0)'),2);
+ run('bfeSetCell("empty");bfeSetting("division",1)');assert.equal(run('bfeDurationTicks(bfeState.draft,0)'),4);
+ run('bfeSetting("division",4);bfeSelect(0);bfePut(0,8);bfeSetting("division",1)');assert.equal(run('bfeDurationTicks(bfeState.draft,0)'),1);
+});
+test('Custom editor uses corrected downbeat labels and moves focus to an enabled target',()=>{
+ const {run}=boot();
+ run("bfeInit();page='bassfill';bfg.view='editor';bfRender=()=>{};var focused='';document.querySelector=s=>({disabled:s==='#bfeUndo',focus(){focused=s}});bfePut(0,8);bfeUndo()");
+ assert.equal(run('focused'),'#bfeRedo');
+ run("bfeUndo(true);bfeDraftName('Test');bfeSave()");assert.equal(run('focused'),'#bfe-save');
+ for(const lang of ['en','vi']){
+  run('uiLang='+JSON.stringify(lang));const html=run('bfePage()');
+  assert.match(html,lang==='en'?/Next bar · beat 1/:/Ô sau · phách 1/);
+  assert.doesNotMatch(html,/Beat Next|Phách Phách/);
+ }
+ run("bfeSetting('key',4);bfeSetting('mode','minor')");assert.equal(run('bfeState.draft.key'),4);assert.equal(run('bfeState.draft.mode'),'minor');
+});
+
+test('Custom editor actually plays the same note duration after refining the grid and never sounds a held slot twice',()=>{
+ const {run}=boot();
+ run(`bfeInit();page='bassfill';bfg.view='editor';bfeSetting('bpm',80);bfePut(0,8);
+ var sounded=[],pending=[];bfSound=(m,d)=>sounded.push([m,d]);setTimeout=fn=>{pending.push(fn);return 1};clearTimeout=()=>{pending=[]};
+ var drain=()=>{while(pending.length)pending.shift()()};
+ bfePlay();drain();var original=sounded[0][1];sounded=[];bfeSetting('division',4);bfePlay();drain()`);
+ assert.equal(run('sounded.length'),1);assert.equal(run('sounded[0][1]'),run('original'));
 });
