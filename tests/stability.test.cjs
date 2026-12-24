@@ -14,10 +14,10 @@ function boot(seed={}){
  }
  return {run:code=>vm.runInContext(code,ctx),storage,app};
 }
-test('all eight pages render in English and Vietnamese with damaged local state',()=>{
+test('all nine pages render in English and Vietnamese with damaged local state',()=>{
  const seed={'fretlab-data-v1':JSON.stringify({instrument:'bad',done:null,sessions:[null],ear:{correct:999,total:1},goal:{}}),'fretlab-builder-v1':JSON.stringify({items:[{degree:100,chord:'Am7'},{degree:2},{chord:'Cconstructor'}],mode:'__proto__',bpm:'NaN'}),'fretlab-bass-fill-v1':JSON.stringify({chart:'Am7 | D7',mode:'constructor',style:'__proto__',position:2.5,variation:1.2,key:0.5})};
  const {run}=boot(seed);assert.equal(run('inst'),'guitar');assert.equal(run('data.ear.correct'),1);
- for(const lang of ['en','vi'])for(const fn of ['home','fretPage','pianoPage','songsPage','builderPage','bfPage','theoryPage','earPage']){
+ for(const lang of ['en','vi'])for(const fn of ['home','fretPage','pianoPage','cpPage','songsPage','builderPage','bfPage','theoryPage','earPage']){
   run('uiLang='+JSON.stringify(lang));const html=run(fn+'()');assert.equal(typeof html,'string');assert.ok(html.length>100,fn+' returned empty content');
  }
 });
@@ -57,4 +57,40 @@ test('CSV rejects oversized quoted fields and preserves legitimate matching rows
  assert.equal(messages.at(-1).type,'done');assert.equal(messages.at(-1).rows[0].row.chords,'C,G');
  await ctx.self.onmessage({data:{id,file:new Blob(['spotify_song_id,chords\n'+id+',"'+ 'x'.repeat(2000001)+'"\n'])}});
  assert.equal(messages.at(-1).type,'error');
+});
+test('Piano Companion voicings are correct, playable and fingered for all roots and qualities',()=>{
+ const {run}=boot();
+ const n=run(`(()=>{let count=0;for(let pc=0;pc<12;pc++)for(const q of Object.keys(cpQualities)){const c=cpChord(pc,q),fail=w=>{throw Error(c.label+' '+w)};
+  for(const type of Object.keys(cpVoicingTypes))for(const oct of [2,5]){cpOct=oct;for(const v of cpInversions(c,type)){if(v.notes.some((m,i)=>!c.pcs.includes(m%12)||i&&m<=v.notes[i-1]))fail(type+' notes');if(type==='rootless'&&v.notes.some(m=>m%12===pc))fail('root in rootless');const h=v.hands||cpSplit(v.notes);if(h.lh.length+h.rh.length!==v.notes.length)fail('lost note');for(const hand of ['lh','rh']){const a=h[hand];if(a.length>5||a.length&&a[a.length-1]-a[0]>12)fail(type+' stretch '+a);const f=cpFingering(a,hand);if(!f||f.length!==a.length)fail('fingering');}count++;}}
+  if(!cpInversions(c,'close').length)fail('no close voicing');
+  for(const style of Object.keys(cpHandStyles))for(const oct of [3,4]){const h=cpTwoHands(c,style,oct);if(!h)continue;const all=[...h.lh,...h.rh];if(all.some(m=>!c.pcs.includes(m%12))||Math.max(...h.lh)>=Math.min(...h.rh))fail(style+' hands '+all);for(const a of [h.lh,h.rh])if(!a.length||a.length>5||Math.max(...a)-Math.min(...a)>12)fail(style+' stretch');count++;}
+  if(!cpTwoHands(c,'basic',3))fail('basic');
+ }return count})()`);
+ assert.ok(n>5000,n+' cases');
+ run('cpOct=4');assert.equal(run("cpInversions(cpChord(0,''),'close')[1].notes.map(m=>cpNote(cpChord(0,''),m)).join()"),'E4,G4,C5');
+ assert.equal(run("[cpFingering([64,67,72],'rh'),cpFingering([67,72,76],'rh'),cpFingering([55,60,64],'lh')].join(';')"),'1,2,5;1,3,5;5,2,1');
+});
+test('Piano Companion voice leading keeps common tones and moves by step',()=>{
+ const {run}=boot();
+ for(let key=0;key<12;key++){
+  const result=run(`(()=>{const seq=[[2,'m7'],[7,'7'],[0,'maj7']].map(([pc,q])=>({pc:(pc+${key})%12,q})),path=cpPlan(seq);return path.map((v,i)=>i?cpCompare(path[i-1],v).cost:v[v.length-1]-v[0])})()`);
+  assert.ok(result[0]<=12,'span');assert.ok(result[1]<=6&&result[2]<=6,'key '+key+': '+result);
+ }
+ assert.equal(run("JSON.stringify(cpCompare([60,64,67],[60,65,69]))"),'{"kept":[60],"cost":3,"moved":[[64,65],[67,69]],"released":[],"added":[]}');
+ assert.equal(run("cpPlan([]).length"),0);
+});
+test('Piano Companion reverse finder names inversions, slash chords and ambiguities',()=>{
+ const {run}=boot();const names=m=>run('cpIdentify('+JSON.stringify(m)+').map(r=>r.name)');
+ assert.equal(names([60,64,67])[0],'C');assert.equal(names([64,67,72,76])[0],'C/E');assert.equal(names([62,60+12,76,79])[0],'C/D');
+ assert.equal(names([60,64,70])[0],'C7');assert.deepEqual([...names([57,60,64,67])].slice(0,2),['Am7','C6/A']);assert.equal(names([60,64,67,69])[0],'C6');
+ assert.equal(names([60]).length,0);assert.equal(names([]).length,0);
+ for(let pc=0;pc<12;pc++)for(const q of Object.keys(run('cpQualities'))){
+  const found=run(`cpIdentify(cpChord(${pc},'${q}').ints.map(i=>48+${pc}+i)).map(r=>r.c.pc+':'+r.c.q)`);assert.ok(found.includes(pc+':'+q),pc+' '+q+' '+found);
+ }
+});
+test('Piano Companion sequence editing, undo and saved data stay safe',()=>{
+ const {run,storage}=boot();run("page='companion';cpRender=()=>{}");
+ run("cpPreset('251');cpMove(0,1);cpRemove(2);cpAdd()");assert.equal(run("cpSeq.map(s=>s.q).join()"),'7,m7,');
+ run("cpToggle(60);cpToggle(64);cpClear();cpUndo()");assert.equal(run('cpPicked.join()'),'60,64');
+ run('cpResetFinder()');assert.equal(run('cpPicked.length+cpHistory.length'),0);assert.equal(storage.size,0);
 });

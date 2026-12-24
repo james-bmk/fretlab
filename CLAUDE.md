@@ -11,6 +11,7 @@ Navigation is defined by `navs` in `app.js`. Root files are the production sourc
 | --- | --- |
 | Shell, navigation, Home, Fretboard, Ear training, audio | `app.js`, `curriculum.js` |
 | Piano | `piano.js` |
+| Piano Companion: voicings, voice leading, two hands, chord finder (bilingual in file) | `companion.js`, `companion.css` |
 | Songs: songbook, chord charts, import, transpose | `songs.js`, `discovery.js`, `spotify-local.js`, `chord-csv-worker.js` |
 | Progression Builder | `builder.js` |
 | Bass Fill Builder | `bass-fill.js`, `bass-fill.css` |

@@ -2,6 +2,9 @@
 // UI-only bilingual labels. Song lyrics, names, chord symbols and editable values are never translated.
 const viEntries=`Home|Trang chủ
 Bass Fill Builder|Tạo bass fill
+Piano Companion|Trợ lý Piano
+Companion|Trợ lý
+Build chord voicings, practise smooth chord changes with both hands and name the keys you play.|Tạo thế bấm hợp âm, luyện chuyển hợp âm mượt bằng hai tay và gọi tên các phím bạn chơi.
 Bass fill|Bass fill
 Build bass fills|Tạo câu bass fill
 Build bass fills that connect chords, with playable fretboard positions.|Tạo câu bass nối hợp âm với các vị trí ngăn đàn có thể chơi.
@@ -435,7 +438,7 @@ function viTranslate(s){
  return s.replace(t,v);
 }
 for(const line of 'Theory|Nhạc lý\nMusic theory|Nhạc lý ứng dụng\nUnderstand modes, chord relationships and the interactive circle of fifths.|Hiểu các mode, quan hệ hợp âm và vòng tròn quãng 5 tương tác.\nUnderstand this scale|Hiểu âm giai này\nExplore key relationships|Xem quan hệ tông'.split('\n')){const i=line.indexOf('|');viDict.set(line.slice(0,i),line.slice(i+1))}
-const viSkip='.theory-content,script,style,textarea,pre,code,.song-lyric-row,.song-section-title,.song-section>h3,.song-card-body h3,.song-card-body>p,.song-title-row h1,.song-title-row>div>p:not(.small),#uiLanguage';
+const viSkip='.theory-content,.cp-content,script,style,textarea,pre,code,.song-lyric-row,.song-section-title,.song-section>h3,.song-card-body h3,.song-card-body>p,.song-title-row h1,.song-title-row>div>p:not(.small),#uiLanguage';
 function viText(node){
  const parent=node.parentElement;if(!parent||parent.closest(viSkip))return;
  const old=viTexts.get(node),now=node.nodeValue,original=old&&now===old.translated?old.original:now;
@@ -466,7 +469,7 @@ function setUiLanguage(lang){
  uiLang=lang==='vi'?'vi':'en';try{localStorage.setItem('fretlab-lang-v1',uiLang)}catch{}
  document.documentElement.lang=uiLang;
  document.querySelectorAll('[data-ui-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.uiLang===uiLang)));
- if(typeof page!=='undefined'&&(page==='theory'||page==='bassfill')){if(page==='bassfill')bfStop(false);render();}
+ if(typeof page!=='undefined'&&(page==='theory'||page==='bassfill'||page==='companion')){if(page==='bassfill')bfStop(false);render();}
  viApply(document.getElementById('app'));viApply(document.getElementById('toast'));
 }
 function initUiLanguage(){
