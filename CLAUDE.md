@@ -90,4 +90,3 @@ follow the manual checks in `SECURITY.md` for UI changes and say which ones were
 - Search first and read only the relevant parts; several source files are large and densely packed.
 - Make focused edits that match the surrounding style. No unrelated refactoring or reformatting.
 - Report concisely: what changed, what was verified, what was not.
-

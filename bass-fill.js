@@ -186,4 +186,3 @@ function bfPlay(full){
  }
  tick()
 }
-

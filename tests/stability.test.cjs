@@ -209,3 +209,41 @@ test('Guide spells diatonic note letters by the selected key and locks unavailab
  run("uiLang='vi';bfgPickerOpen=true");assert.match(run('bfPage()'),/Áp dụng hợp âm/);
  assert.doesNotMatch(run('bfPage()'),/>Tạo fill<\/button>/);
 });
+
+test('Genre guide uses conventional major and minor spellings in all twelve pitch classes',()=>{
+ const {run}=boot();
+ const major=['C D E F G A B','D♭ E♭ F G♭ A♭ B♭ C','D E F♯ G A B C♯','E♭ F G A♭ B♭ C D','E F♯ G♯ A B C♯ D♯','F G A B♭ C D E','F♯ G♯ A♯ B C♯ D♯ E♯','G A B C D E F♯','A♭ B♭ C D♭ E♭ F G','A B C♯ D E F♯ G♯','B♭ C D E♭ F G A','B C♯ D♯ E F♯ G♯ A♯'];
+ const minor=['C D E♭ F G A♭ B♭','C♯ D♯ E F♯ G♯ A B','D E F G A B♭ C','E♭ F G♭ A♭ B♭ C♭ D♭','E F♯ G A B C D','F G A♭ B♭ C D♭ E♭','F♯ G♯ A B C♯ D E','G A B♭ C D E♭ F','G♯ A♯ B C♯ D♯ E F♯','A B C D E F G','B♭ C D♭ E♭ F G♭ A♭','B C♯ D E F♯ G A'];
+ for(const [mode,expected] of [['major',major],['minor',minor]])for(let pc=0;pc<12;pc++){
+  assert.equal(run(`bfgScaleInfo(${pc},'${mode}').names.join(' ')`),expected[pc],mode+' '+pc);
+ }
+ assert.equal(run(`bfgScaleInfo(1,'major','C♯').names.join(' ')`),'C♯ D♯ E♯ F♯ G♯ A♯ B♯');
+ assert.equal(run(`bfgScaleInfo(8,'minor','A♭').names.join(' ')`),'A♭ B♭ C♭ D♭ E♭ F♭ G♭');
+ assert.equal(run(`bfgScaleInfo(1,'major','G♯').tonic`),'D♭');
+ assert.equal(run(`(()=>{for(let pc=0;pc<12;pc++)for(const mode of Object.keys(bfScaleModes))for(const tonic of ['auto',...bfgTonicAliases[pc]]){
+ const a=bfgScaleInfo(pc,mode,tonic);if(new Set(a.names.map(n=>n[0])).size!==7||a.names.some((n,i)=>songPC(n)!==a.scale[i]))return false;
+ }return true})()`),true);
+});
+test('Enharmonic override persists, applies to unhighlighted scale frets, and rejects unrelated spellings',()=>{
+ const {run,storage}=boot();
+ run("bfApply('E | B');bfSet('key',4);bfgSet('level','beginner')");
+ const html=run('bfgPage()');
+ assert.match(html,/class="bf-ghost">D♯<\/span>/);
+ assert.doesNotMatch(html,/class="bf-ghost">E♭<\/span>/);
+ run("bfSet('key',1);bfgSet('tonic','C♯');bfgSet('tonic','G♯')");
+ assert.equal(run('bfg.tonic'),'C♯');
+ assert.match(run('bfgPage()'),/C♯ D♯ E♯|C♯ · D♯ · E♯/);
+ assert.equal(boot(Object.fromEntries(storage)).run('bfg.tonic'),'C♯');
+ assert.equal(run("bfgSanitize({tonic:'<img>'}).tonic"),'auto');
+ run("bfSet('key',8);bfSet('mode','minor')");
+ assert.match(run('bfgPage()'),/G♯ · A♯ · B · C♯ · D♯ · E · F♯/);
+});
+test('Guide labels actual chord-only or colour-note scope and exposes a focusable fretboard jump target',()=>{
+ const {run}=boot();
+ run("bfApply('C7 | F7');bfgSet('genre','blues');bfgSet('level','beginner')");
+ assert.match(run('bfgPage()'),/Blues · Chord \/ reference focus/);
+ assert.doesNotMatch(run('bfgPage()'),/Blues · Blues colour tensions/);
+ assert.match(run('bfgPage()'),/id="bfgNeck" class="bf-neck-scroll" tabindex="0"/);
+ run("bfgSet('level','advanced')");
+ assert.match(run('bfgPage()'),/Blues · Blues colour tensions/);
+});

@@ -26,8 +26,11 @@ const bfgProfiles={
  reggae:{degrees:[0,7],colours:[5]}
 };
 const bfgModeLabels={major:['Major','Trưởng'],minor:['Natural minor','Thứ tự nhiên'],dorian:['Dorian','Điệu Dorian'],mixolydian:['Mixolydian','Điệu Mixolydian'],lydian:['Lydian','Điệu Lydian'],phrygian:['Phrygian','Điệu Phrygian'],locrian:['Locrian','Điệu Locrian']};
-const bfgDefaults={view:'guide',genre:'indie',level:'beginner',density:'medium',placement:'end',approach:'auto'};
+// Common enharmonic tonic spellings. Auto chooses the least complex signature for the mode.
+const bfgTonicAliases=[['C','B♯'],['D♭','C♯'],['D'],['E♭','D♯'],['E','F♭'],['F','E♯'],['F♯','G♭'],['G'],['A♭','G♯'],['A'],['B♭','A♯'],['B','C♭']];
+const bfgDefaults={tonic:'auto',view:'guide',genre:'indie',level:'beginner',density:'medium',placement:'end',approach:'auto'};
 const bfgOptions={
+ tonic:Object.fromEntries(['auto',...bfgTonicAliases.flat()].map(n=>[n,[n,n]])),
  view:{guide:['Genre guide','Hướng dẫn thể loại'],classic:['Classic builder','Builder hiện có']},
  level:{beginner:['Beginner','Cơ bản'],intermediate:['Intermediate','Trung cấp'],advanced:['Advanced','Nâng cao']},
  density:{sparse:['Sparse','Thưa'],medium:['Medium','Vừa'],busy:['Busy','Dày']},
@@ -46,7 +49,7 @@ function bfgApproachAllowed(level,approach){
 function bfgIsGuide(){return bfg.view==='guide'}
 function bfgOpenClassic(){bfg.view='classic';bfgSelectedPc=null;bfgSelectedFret=null}
 function bfgTogglePicker(){bfgPickerOpen=!bfgPickerOpen;bfRender();document.querySelector('#bfgPickerToggle')?.focus()}
-function bfgJump(){document.querySelector('#bfgResult')?.focus();document.querySelector('#bfgResult')?.scrollIntoView({block:'start'})}
+function bfgJump(){const neck=document.querySelector('#bfgNeck');neck?.focus({preventScroll:true});neck?.scrollIntoView({block:'start'})}
 
 let bfg={...bfgDefaults},bfgSelectedPc=null,bfgSelectedFret=null,bfgPickerOpen=false;
 try{bfg=bfgSanitize(JSON.parse(localStorage.getItem('fretlab-bass-genre-v1')||'null'))}catch{}
@@ -54,10 +57,11 @@ function bfgSet(k,v){
  const choices=k==='genre'?bfgGenres:bfgOptions[k];
  if(!flOwn(bfgDefaults,k)||!flOwn(choices||{},v))return;
  if(k==='approach'&&!bfgApproachAllowed(bfg.level,v))return;
+ if(k==='tonic'&&v!=='auto'&&!bfgTonicAliases[bf.key]?.includes(v))return;
  bfStop(false);bfg=bfgSanitize({...bfg,[k]:v});bfgSelectedPc=null;bfgSelectedFret=null;
  try{localStorage.setItem('fretlab-bass-genre-v1',JSON.stringify(bfg))}catch{}
  bfRender();
- document.querySelector('[data-bfg-field="'+k+'"] [aria-pressed="true"]')?.focus();
+ document.querySelector(k==='tonic'?'#bfgTonic':'[data-bfg-field="'+k+'"] [aria-pressed="true"]')?.focus();
 }
 function bfgEntry(){
  const p=bfParse(bf.chart);if(!p.ok)return null;
@@ -70,8 +74,18 @@ function bfgSpell(pc,root,degree){
  const delta=bfMod(pc-songNatural[letter]+6)-6;
  return letter+(delta>0?'♯'.repeat(delta):'♭'.repeat(-delta));
 }
+function bfgScaleInfo(key,mode,requested='auto'){
+ const scale=bfScaleModes[flOwn(bfScaleModes,mode)?mode:'major'].map(i=>bfMod(i+key));
+ const aliases=bfgTonicAliases[key]||[songNames[key]||'C'];
+ const namesFor=root=>scale.map((pc,i)=>bfgSpell(pc,root,i+1));
+ // Count accidentals, including double accidentals. Ties use the alias list's conventional default.
+ const cost=root=>namesFor(root).reduce((sum,n)=>sum+(n.length-1),0);
+ const auto=aliases.slice().sort((a,b)=>cost(a)-cost(b))[0];
+ const tonic=aliases.includes(requested)?requested:auto,names=namesFor(tonic);
+ return {tonic,auto,scale,names,byPc:Object.fromEntries(scale.map((pc,i)=>[pc,names[i]]))};
+}
 function bfgAnalyze(c,next,key,mode,prefs){
- const p=bfgSanitize(prefs),scale=bfScaleModes[flOwn(bfScaleModes,mode)?mode:'major'].map(i=>bfMod(i+key));
+ const p=bfgSanitize(prefs),spelling=bfgScaleInfo(key,mode,p.tonic),scale=spelling.scale;
  const chord=[...new Set(c.pcs)], intervals=chord.map(pc=>bfMod(pc-c.pc)),profile=bfgProfiles[p.genre];
  const approach=p.approach==='auto'?bfgGenres[p.genre].focus:p.approach;
  const mismatch=chord.filter(pc=>!scale.includes(pc));
@@ -92,11 +106,11 @@ function bfgAnalyze(c,next,key,mode,prefs){
   const essential=pc===c.bass||chord.includes(pc)&& (relative===0||degree!=='5');
   const focus=pc===c.bass||chord.includes(pc)&&(profile.degrees.includes(relative)||profile.common&&common||profile.near&&near)||extra.includes(pc)&&profile.colours.includes(relative)||blue.includes(pc)||chromatic.includes(pc);
   const role=pc===c.bass?'bass':chord.includes(pc)?'chord':chromatic.includes(pc)||blue.includes(pc)?'tension':pc===next.bass?'target':'scale';
-  const scaleName=scale.includes(pc)?bfgSpell(pc,songNames[key],scale.indexOf(pc)+1):songNames[pc];
+  const scaleName=spelling.byPc[pc]||songNames[pc];
   return {pc,role,target:pc===next.bass,preferred:essential||focus,essential,focus:!!focus,common,degree,approach:chromatic.includes(pc),blue:blue.includes(pc),blueDegree:blue.includes(pc)?(relative===3?'♭3':'♭5'):'',scaleName};
  });
  const compatible=Object.keys(bfScaleModes).filter(m=>chord.every(pc=>bfScaleModes[m].includes(bfMod(pc-c.pc))));
- return {candidates,scale,mismatch,approach,compatible};
+ return {candidates,scale,mismatch,approach,compatible,spelling};
 }
 function bfgName(c,next,n){return n.pc===c.bass?c.bassName:c.pcs.includes(n.pc)?songSpell(c,n.pc):n.blue?bfgSpell(n.pc,c.rootName,n.blueDegree==='♭3'?3:5):n.target?next.bassName:n.scaleName||songNames[n.pc]}
 function bfgRole(n){
@@ -130,10 +144,10 @@ function bfgNeck(c,next,a,selected){
  const start=Math.min(14,Math.max(0,bf.position-2)),fs=Array.from({length:7},(_,i)=>i+start);
  let html='<div class="bf-fret-head">'+bfT('Fret','Ngăn')+'</div>'+fs.map(f=>'<div class="bf-fret-head">'+f+'</div>').join('');
  for(let s=3;s>=0;s--){html+='<div class="bf-string">'+names.bass[s]+'</div>';for(const f of fs){
-  const pc=bfMod(tuning.bass[s]+f),n=a.candidates.find(n=>n.pc===pc),name=n?bfgName(c,next,n):songNames[pc],cls=n?({bass:'root',target:'root',chord:'chord',scale:'scale',tension:'passing'})[n.role]:'';
+  const pc=bfMod(tuning.bass[s]+f),n=a.candidates.find(n=>n.pc===pc),name=n?bfgName(c,next,n):(a.spelling.byPc[pc]||songNames[pc]),cls=n?({bass:'root',target:'root',chord:'chord',scale:'scale',tension:'passing'})[n.role]:'';
   html+='<button type="button" class="bf-fret '+cls+(n?' on':'')+(n?.target?' bfg-target':'')+(n?.focus?' bfg-focus':'')+(n&&selected===pc?' active':'')+'" data-bfg-cell="'+s+'-'+f+'" '+(n?'onclick="bfgSelect('+pc+','+s+','+f+')" aria-pressed="'+(selected===pc)+'"':'disabled')+' aria-label="'+bfEsc(names.bass[s]+' '+f+' '+name+(n?' '+bfgRole(n):''))+'">'+(n?'<span class="bf-dot"><strong>'+bfEsc(name)+'</strong><small>'+bfEsc((n.degree||n.blueDegree||'')+(n.target?' →':''))+'</small></span>':'<span class="bf-ghost">'+bfEsc(name)+'</span>')+'</button>';
  }}
- return '<div class="bf-neck-scroll" tabindex="0" aria-label="'+bfT('Bass fretboard, scroll horizontally','Cần bass, cuộn ngang')+'"><div class="bf-neck" style="--bf-frets:7">'+html+'</div></div>';
+ return '<div id="bfgNeck" class="bf-neck-scroll" tabindex="0" aria-label="'+bfT('Bass fretboard, scroll horizontally','Cần bass, cuộn ngang')+'"><div class="bf-neck" style="--bf-frets:7">'+html+'</div></div>';
 }
 function bfgPage(){
  const e=bfgEntry();if(!e)return '';
@@ -142,14 +156,15 @@ function bfgPage(){
  const field=(id,label,values,value)=>'<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" onchange="bfSet(\''+id.slice(2).toLowerCase()+'\',this.value)">'+opts(values,value)+'</select></div>';
  const density={sparse:t('Leave plenty of silence.','Chừa nhiều khoảng nghỉ.'),medium:t('Balance movement with silence.','Cân bằng chuyển động và khoảng nghỉ.'),busy:t('Use more movement only when the arrangement has room.','Chỉ tăng chuyển động khi bản phối còn không gian.')}[bfg.density];
  const place={end:t('Keep the main groove clear; explore the fill near the end of the bar.','Giữ groove chính rõ ràng; thử fill gần cuối ô nhịp.'),transition:t('Focus on the next chord’s bass note and the change of harmony.','Chú ý nốt bass của hợp âm kế tiếp và thời điểm đổi hòa âm.'),gap:t('Listen for an actual gap in the vocal; do not assume the chart shows one.','Nghe để xác định khoảng nghỉ thật của giọng hát; bảng hợp âm không thể hiện điều này.')}[bfg.placement];
- const approachLabel={power:t('Root / fifth / octave','Gốc / quãng 5 / quãng 8'),blues:t('Blues colour','Màu blues'),chord:t('Chord tones','Nốt hợp âm'),scale:t('Selected scale','Âm giai đã chọn'),pentatonic:t('Pentatonic','Ngũ cung'),chromatic:t('Chromatic approach','Tiếp cận nửa cung')}[a.approach];
+ const hasColour=a.candidates.some(x=>x.role==='scale'||x.role==='tension');
+ const approachLabel=bfg.level==='beginner'||!hasColour?t('Chord / reference focus','Ưu tiên nốt hợp âm / nốt đích'):{power:t('Root / fifth / octave','Gốc / quãng 5 / quãng 8'),blues:bfg.level==='advanced'&&a.candidates.some(x=>x.blue)?t('Blues colour tensions','Nốt căng màu blues'):t('Blues chord / scale focus','Ưu tiên nốt hợp âm / âm giai blues'),chord:t('Chord tones','Nốt hợp âm'),scale:t('Selected scale','Âm giai đã chọn'),pentatonic:t('Pentatonic','Ngũ cung'),chromatic:t('Chromatic approach','Tiếp cận nửa cung')}[a.approach];
  return heading(t('BASS WORKSHOP','THỰC HÀNH BASS'),t('Bass Fill Builder','Tạo câu bass fill'),t('Explore note choices and learn how different genres approach a chord change.','Khám phá cách chọn nốt và chuyển hợp âm theo từng thể loại.'))+
- bfgSwitch()+'<section class="card bf-settings"><div class="section-title"><h2>'+t('Chord progression','Vòng hợp âm')+'</h2></div>'+'<button id="bfgPickerToggle" type="button" class="btn secondary" aria-expanded="'+bfgPickerOpen+'" onclick="bfgTogglePicker()">'+t('Edit progression','Sửa vòng hợp âm')+'</button><p class="bfg-chart">'+bfEsc(bf.chart)+'</p>'+(bfgPickerOpen?bfPicker():'')+'<p id="bfError" class="bf-error" role="status">'+bfEsc(bfError)+'</p><div class="bf-presets">'+['Dm7 – Fmaj7 – G7 – Cmaj7','C – G – Am – F','Dm7 – G7 – Cmaj7','Am – F – C – G','Am7 – D7'].map((p,i)=>'<button class="btn secondary" onclick="bfPreset('+i+')">'+p+'</button>').join('')+'</div><div class="bf-controls">'+field('bfKey',t('Key / tonic','Tông / chủ âm'),songNames.map((v,i)=>[i,v]),bf.key)+field('bfMode',t('Scale / mode','Âm giai / mode'),Object.keys(bfScaleModes).map(m=>[m,t(...bfgModeLabels[m])]),bf.mode)+field('bfPosition',t('Preferred fret','Vùng ngăn ưu tiên'),[0,3,5,7,9,12],bf.position)+'</div></section>'+
+ bfgSwitch()+'<section class="card bf-settings"><div class="section-title"><h2>'+t('Chord progression','Vòng hợp âm')+'</h2></div>'+'<button id="bfgPickerToggle" type="button" class="btn secondary" aria-expanded="'+bfgPickerOpen+'" onclick="bfgTogglePicker()">'+t('Edit progression','Sửa vòng hợp âm')+'</button><p class="bfg-chart">'+bfEsc(bf.chart)+'</p>'+(bfgPickerOpen?bfPicker():'')+'<p id="bfError" class="bf-error" role="status">'+bfEsc(bfError)+'</p><div class="bf-presets">'+['Dm7 – Fmaj7 – G7 – Cmaj7','C – G – Am – F','Dm7 – G7 – Cmaj7','Am – F – C – G','Am7 – D7'].map((p,i)=>'<button class="btn secondary" onclick="bfPreset('+i+')">'+p+'</button>').join('')+'</div><div class="bf-controls">'+field('bfKey',t('Key / tonic','Tông / chủ âm'),songNames.map((v,i)=>[i,bfgScaleInfo(i,bf.mode,i===bf.key?bfg.tonic:'auto').tonic]),bf.key)+field('bfMode',t('Scale / mode','Âm giai / mode'),Object.keys(bfScaleModes).map(m=>[m,t(...bfgModeLabels[m])]),bf.mode)+(bfgTonicAliases[bf.key].length>1?'<div class="field"><label for="bfgTonic">'+t('Tonic spelling','Cách viết chủ âm')+'</label><select id="bfgTonic" onchange="bfgSet(\'tonic\',this.value)">'+opts([['auto',t('Auto','Tự động')+' ('+a.spelling.auto+')'],...bfgTonicAliases[bf.key].map(v=>[v,v])],bfgTonicAliases[bf.key].includes(bfg.tonic)?bfg.tonic:'auto')+'</select></div>':'')+field('bfPosition',t('Preferred fret','Vùng ngăn ưu tiên'),[0,3,5,7,9,12],bf.position)+'</div></section>'+
  '<section class="card section bfg-settings"><h2>'+t('Genre & approach','Thể loại và cách xử lý')+'</h2>'+bfgChoices('genre',t('Genre','Thể loại'),Object.fromEntries(Object.entries(bfgGenres).map(([k,g])=>[k,g.label])))+'<div class="bfg-tip"><strong>'+t(...bfgGenres[bfg.genre].label)+' · '+approachLabel+'</strong><p>'+t(...bfgGenres[bfg.genre].tip)+'</p><p class="small">'+t('Genre changes note emphasis and optional colour choices, not an automatic fill.','Thể loại thay đổi nốt ưu tiên và nốt màu, không tự tạo câu fill.')+'</p></div>'+bfgChoices('level',t('Difficulty','Độ khó'),bfgOptions.level)+bfgChoices('density',t('Fill density','Mật độ fill'),bfgOptions.density)+bfgChoices('placement',t('Placement','Vị trí fill'),bfgOptions.placement)+bfgChoices('approach',t('Note approach','Cách chọn nốt'),bfgOptions.approach)+'<p class="small">'+density+' '+place+'</p><p class="small">'+t('Beginner uses genre emphasis on chord/reference notes only; other approaches unlock at Intermediate, chromatic at Advanced. Density and placement are practice advice, not a timed pattern.','Cơ bản: ưu tiên theo thể loại trên nốt hợp âm và nốt đích. Trung cấp mở cách chọn nốt khác; nâng cao mở tiếp cận nửa cung. Mật độ và vị trí là hướng dẫn thực hành, không phải mẫu tiết tấu.')+'</p><button type="button" class="btn secondary" onclick="bfgJump()">'+t('See highlighted fretboard ↓','Xem cần đàn tô sáng ↓')+'</button></section>'+
  '<section class="card section bf-transition"><h2>'+t('Choose a transition','Chọn đoạn chuyển hợp âm')+'</h2><div class="bf-chords">'+chords.map((x,i)=>'<button type="button" class="'+(i===index?'selected':'')+'" aria-pressed="'+(i===index)+'" onclick="bfgSelectedPc=null;bfgSelectedFret=null;bfSelect('+i+')"><strong>'+bfEsc(x.label)+'</strong><span>→ '+bfEsc(chords[(i+1)%chords.length].label)+'</span></button>').join('')+'</div></section>'+
  '<section class="card section bf-guide bfg-guide" id="bfgResult" tabindex="-1"><h2>'+bfEsc(c.label)+' → '+bfEsc(next.label)+'</h2><div class="bf-road"><div><span>'+t('CURRENT BASS','BASS HIỆN TẠI')+'</span><strong>'+bfEsc(c.bassName)+'</strong><small>'+bfEsc(c.label)+'</small></div><div><span>'+t('NEXT BASS / TARGET','BASS KẾ TIẾP / NỐT ĐÍCH')+'</span><strong>'+bfEsc(next.bassName)+'</strong><small>'+bfEsc(next.label)+'</small></div></div>'+
  (a.mismatch.length?'<p class="bfg-warning" role="status">'+t('The selected scale misses chord tones: ','Âm giai đã chọn thiếu nốt hợp âm: ')+bfEsc(a.mismatch.map(pc=>songSpell(c,pc)).join(', '))+'. '+t('Diatonic colours are hidden; explicitly labelled blues or chromatic tensions may still appear.','Nốt màu trong tông bị ẩn; nốt căng blues hoặc nửa cung có nhãn riêng vẫn có thể xuất hiện.')+'</p>':'')+
- '<p class="small">'+t('Chord-root modes containing every chord tone (not a guarantee for the whole song): ','Mode trên nốt gốc chứa đủ nốt hợp âm (không đảm bảo phù hợp cả bài): ')+bfEsc(a.compatible.map(m=>t(...bfgModeLabels[m])).join(', ')||'—')+'</p><p>'+t('Tap a highlighted note to understand its role. The notes are choices, not a playing sequence.','Chạm vào nốt được tô sáng để hiểu vai trò. Đây là các nốt để lựa chọn, không phải thứ tự chơi.')+'</p>'+
+ '<p class="small">'+t('Selected key and scale: ','Tông và âm giai đã chọn: ')+bfEsc(a.spelling.tonic+' '+t(...bfgModeLabels[bf.mode])+' · '+a.spelling.names.join(' · '))+'</p><p class="small">'+t('Chord-root modes containing every chord tone (not a guarantee for the whole song): ','Mode trên nốt gốc chứa đủ nốt hợp âm (không đảm bảo phù hợp cả bài): ')+bfEsc(a.compatible.map(m=>t(...bfgModeLabels[m])).join(', ')||'—')+'</p><p>'+t('Tap a highlighted note to understand its role. The notes are choices, not a playing sequence.','Chạm vào nốt được tô sáng để hiểu vai trò. Đây là các nốt để lựa chọn, không phải thứ tự chơi.')+'</p>'+
  '<p class="small bfg-scroll-hint">'+t('Swipe sideways on small screens. A dashed ring marks genre focus.','Vuốt ngang trên màn hình nhỏ. Viền nét đứt đánh dấu nốt ưu tiên theo thể loại.')+'</p>'+bfgNeck(c,next,a,n.pc)+'<div class="bf-legend"><span><i class="root"></i>'+t('Bass / target','Bass / đích')+'</span><span><i class="chord"></i>'+t('Chord tone','Nốt hợp âm')+'</span><span><i class="scale"></i>'+t('Scale tone','Nốt âm giai')+'</span><span><i class="passing"></i>'+t('Tension','Nốt căng')+'</span><span>→ '+t('Next bass (can also be a chord tone)','Bass kế tiếp (có thể đồng thời là nốt hợp âm)')+'</span></div>'+
  '<div class="bfg-notes">'+a.candidates.map(x=>'<button type="button" class="bf-pick-option'+(n.pc===x.pc?' selected':'')+'" data-bfg-note="'+x.pc+'" aria-pressed="'+(n.pc===x.pc)+'" onclick="bfgSelect('+x.pc+')"><strong>'+bfEsc(bfgName(c,next,x))+(x.target?' →':'')+'</strong><small>'+bfgRole(x)+(x.blue?' · '+x.blueDegree:'')+(x.essential?' · '+t('Essential','Cốt lõi'):'')+(x.focus?' · '+t('Genre focus','Ưu tiên thể loại'):'')+'</small></button>').join('')+'</div><div class="bfg-tip" role="status"><strong>'+bfEsc(bfgName(c,next,n))+' · '+bfgRole(n)+'</strong><p>'+bfEsc(bfgExplain(n,c,next))+'</p></div></section>';
 }

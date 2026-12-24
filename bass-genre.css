@@ -19,3 +19,4 @@
 .bfg-guide .bf-fret.active .bf-dot{outline:3px solid var(--txt);outline-offset:2px}
 .bfg-chart{overflow-wrap:anywhere}
 .bfg-scroll-hint{margin:0}
+#bfgNeck{scroll-margin-top:12px}
