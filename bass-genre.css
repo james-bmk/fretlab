@@ -1,0 +1,14 @@
+/* Genre guide, scoped to the existing Bass Fill Builder. */
+.bfg-switch{display:flex;gap:8px;margin:0 0 16px}.bfg-switch button{flex:1;max-width:220px}
+.bfg-settings,.bfg-guide{min-width:0;display:grid;gap:14px}
+.bfg-choices{border:0;padding:0;min-width:0;margin:0}
+.bfg-choices legend{font-weight:700;color:var(--muted);font-size:13px;margin-bottom:8px}
+.bfg-choices>div,.bfg-notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.bfg-choices button,.bfg-notes button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.bfg-tip{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:7px}
+.bfg-tip strong{color:var(--accent)}.bfg-warning{border-left:3px solid var(--accent);padding:10px;background:var(--bg)}
+.bfg-guide .bf-road{margin:0}.bfg-guide .bf-legend{margin:0}
+.bfg-guide .bf-fret:disabled{cursor:default;opacity:.7}.bfg-guide .bf-fret.bfg-target .bf-dot{box-shadow:0 0 0 2px var(--accent)}
+.bfg-notes button{display:grid;gap:4px;place-content:center}.bfg-notes small{font-weight:400;font-size:11px}
+.bfg-guide button:focus-visible,.bfg-settings button:focus-visible,.bfg-switch button:focus-visible{outline:2px solid var(--txt);outline-offset:2px}
+@media(max-width:600px){.bfg-choices>div,.bfg-notes{grid-template-columns:repeat(2,minmax(0,1fr))}.bfg-tip{padding:10px}.bfg-switch button{max-width:none}}

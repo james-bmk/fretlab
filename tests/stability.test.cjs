@@ -128,3 +128,40 @@ test('Piano Companion selections persist and hostile stored values are rejected'
  const partial=boot({'fretlab-companion-v1':JSON.stringify({seq:Array(40).fill({pc:1,q:'m7',x:'<img>'}),locks:{0:'"><img>'},extra:1})});
  assert.equal(partial.run('cpSeq.length'),12);assert.equal(partial.run('JSON.stringify([cpSeq[0],cpLocks])'),'[{"pc":1,"q":"m7"},{}]');
 });
+
+
+test('Bass genre guide preserves actual chord and slash bass, next target, and key constraints for every root',()=>{
+ const {run}=boot();
+ const n=run(`(()=>{let count=0;for(const root of songNames)for(const q of Object.keys(songQualities)){
+  const c=parseSongChord(root+q+'/D'),next=parseSongChord('G/B');
+  for(const genre of Object.keys(bfgGenres))for(const level of Object.keys(bfgOptions.level)){
+   const a=bfgAnalyze(c,next,0,'major',{genre,level});
+   const notes=a.candidates;
+   if(![...c.pcs,c.bass,next.bass].every(pc=>notes.some(n=>n.pc===pc)))throw Error('missing chord or bass');
+   if(notes.filter(n=>n.target).length!==1||!notes.find(n=>n.target&&n.pc===11))throw Error('target');
+   if(notes.find(n=>n.pc===c.bass).role!=='bass')throw Error('slash bass');
+   if(new Set(notes.map(n=>n.pc)).size!==notes.length)throw Error('duplicate');
+   if(notes.some(n=>n.role==='scale'&&!a.scale.includes(n.pc)))throw Error('outside scale');
+   if((level==='beginner'||a.mismatch.length)&&notes.some(n=>n.role==='scale'))throw Error('unexpected scale colour');
+   count++;
+  }
+ }return count})()`);
+ assert.ok(n>7000,n+' cases');
+});
+test('Bass genre guide differentiates note pools and makes chromatic tensions opt-in',()=>{
+ const {run}=boot();
+ assert.equal(run(`(()=>{const c=parseSongChord('Dm7'),next=parseSongChord('G7');return bfgAnalyze(c,next,0,'major',{genre:'pop',level:'intermediate'}).candidates.length>bfgAnalyze(c,next,0,'major',{genre:'rock',level:'intermediate'}).candidates.length})()`),true);
+ assert.equal(run(`bfgAnalyze(parseSongChord('Dm7'),parseSongChord('G7'),0,'major',{approach:'chromatic',level:'intermediate'}).candidates.some(n=>n.role==='tension')`),false);
+ assert.equal(run(`bfgAnalyze(parseSongChord('Dm7'),parseSongChord('G7'),0,'major',{approach:'chromatic',level:'advanced'}).candidates.some(n=>n.approach&&n.role==='tension')`),true);
+});
+test('Bass genre settings survive reload without mutating existing bass or user data',()=>{
+ const old=JSON.stringify({chart:'Dm7 | G/B',position:5});
+ const {run,storage}=boot({'fretlab-bass-fill-v1':old,'fretlab-bass-genre-v1':'{"genre":"__proto__","level":"bad","density":4,"view":"constructor"}'});
+ assert.equal(run('bfg.genre'),'indie');assert.equal(run('bfg.view'),'guide');
+ run("bfgSet('genre','funk');bfgSet('level','advanced');bfgSet('density','sparse');bfgSet('view','classic');bfgSet('bad','x');bfgSet('genre','<img>')");
+ assert.equal(storage.get('fretlab-bass-fill-v1'),old);
+ const re=boot(Object.fromEntries(storage));assert.equal(re.run('bfg.genre'),'funk');assert.equal(re.run('bfg.level'),'advanced');assert.equal(re.run('bfg.view'),'classic');
+ assert.match(re.run('bfPage()'),/Play this fill/);
+ re.run("bfgSet('view','guide');uiLang='vi'");assert.match(re.run('bfPage()'),/Thể loại và cách xử lý/);
+ assert.doesNotMatch(re.run('bfPage()'),/Play this fill/);
+});
