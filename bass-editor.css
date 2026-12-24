@@ -1,0 +1,29 @@
+/* Custom fill editor – user-authored notes and explicit rests. */
+.bfe-content,.bfe-context,.bfe-work,.bfe-library,.bfe-saved{display:grid;gap:12px;min-width:0}
+.bfe-content .section{margin-top:0}
+.bfe-route{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg);padding:12px;border:1px solid var(--line);border-radius:10px}
+.bfe-route strong{color:var(--accent);font-size:22px}.bfe-route small{color:var(--muted);margin-left:auto}
+.bfe-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.bfe-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:6px}
+.bfe-slot{display:grid;gap:3px;text-align:center;min-height:68px;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--card2);color:var(--txt);padding:6px 3px}
+.bfe-slot strong{overflow-wrap:anywhere}.bfe-slot small{font-size:11px;color:var(--muted)}
+.bfe-slot.root strong{color:var(--accent)}.bfe-slot.chord strong{color:var(--mint)}.bfe-slot.scale strong{color:#84b9ff}.bfe-slot.passing strong{color:#c6a3ef}
+.bfe-slot.selected{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:-2px}.bfe-slot.landing{border-style:dashed}.bfe-playing{background:var(--accent)!important;color:var(--bg)!important}.bfe-playing strong,.bfe-playing small{color:var(--bg)!important}
+.bfe-actions{display:flex;gap:7px;flex-wrap:wrap;align-items:center}.bfe-actions button{min-height:44px}
+.bfe-actions button:disabled{opacity:.45;cursor:not-allowed}
+.bfe-fret-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.bfe-fret-top .field{max-width:145px}
+.bfe-analysis{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:6px}.bfe-analysis strong{color:var(--accent)}
+.bfe-item{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--line);padding:10px;border-radius:10px}.bfe-item>div:first-child{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.bfe-item small{color:var(--muted)}
+.bfe-content button:focus-visible,.bfe-content select:focus-visible,.bfe-content input:focus-visible{outline:2px solid var(--txt);outline-offset:2px}
+@media(max-width:760px){.bfe-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.bfe-actions button{flex:1 1 auto}.bfe-route small{flex-basis:100%;margin:0}.bfe-slots{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.bfg-switch button{min-width:0;overflow-wrap:anywhere}
+.bfe-context .section-title,.bfe-work .section-title,.bfe-library .section-title{flex-wrap:wrap;gap:8px}
+/* Keep the selected time slot near the instrument on narrow screens. */
+.bfe-library input#bfe-name{width:100%;min-height:44px;padding:8px 10px;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;font:inherit}
+#bfe-library-title:focus-visible{outline:2px solid var(--txt);outline-offset:3px}
+@media(max-width:760px){
+ .bfe-work{gap:8px}
+ .bfe-slots{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(70px,23%);overflow-x:auto;padding:3px 2px 7px;scroll-snap-type:x proximity}
+ .bfe-slot{scroll-snap-align:center;min-height:64px}
+ .bfe-fret-top{flex-wrap:wrap}
+}

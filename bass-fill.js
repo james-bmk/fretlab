@@ -146,6 +146,7 @@ function bfDiagram(seq){
  return '<div class="bf-neck-scroll" tabindex="0"><div class="bf-neck" style="--bf-frets:'+fs.length+'">'+rows+'</div></div>';
 }
 function bfPage(){
+ if(typeof bfg!=='undefined'&&bfg.view==='editor')return bfePage();
  if(typeof bfg!=='undefined'&&bfg.view==='guide')return bfgPage();
  const all=bfAll(),entry=all[Math.min(bfSelected,all.length-1)];if(!entry)return '';
  const {c,next,notes:seq}=entry,scale=bfScale(),outside=c.pcs.filter(p=>!scale.includes(p)),beatLabel=i=>i===seq.length-1?bfT('Next bar','Ô nhịp sau'):String(1+Math.floor(i/bf.division))+(bf.division===2&&i%2?' &':'');
